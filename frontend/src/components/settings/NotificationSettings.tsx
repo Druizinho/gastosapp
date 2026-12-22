@@ -384,7 +384,7 @@ const ToggleSwitch = ({ checked, onChange, disabled = false }: { checked: boolea
             }}
           >
             <Send size={16} />
-            {isTesting ? 'Enviando prueba...' : 'Enviar Notificación de Prueba 🚀'}
+            {isTesting ? 'Enviando prueba...' : 'Enviar Notificación de Prueba'}
           </button>
           
           {testStatus && (

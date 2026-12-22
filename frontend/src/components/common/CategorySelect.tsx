@@ -496,6 +496,9 @@ export const CategorySelect: React.FC<CategorySelectProps> = ({
                 setShowPalettePopover(false);
               }}
               style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '0.25rem',
                 color: 'var(--text-primary)',
                 background: 'var(--surface-muted)',
                 border: '1px solid var(--border-color)',
@@ -506,7 +509,8 @@ export const CategorySelect: React.FC<CategorySelectProps> = ({
                 cursor: 'pointer',
               }}
             >
-              Listo ✓
+              <Check size={13} />
+              <span>Listo</span>
             </button>
           </div>
 

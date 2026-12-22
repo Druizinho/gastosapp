@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import type { RangeSummaryResponse, DateFilter, Category, MonthlyBudgetResponse } from '../../types';
+import type { RangeSummaryResponse, DateFilter, Category, MonthlyBudgetResponse, ExchangeRates } from '../../types';
 import { Eye, EyeOff, Coins, PieChart } from 'lucide-react';
 import { SkeletonHeroCard } from '../ui/Skeleton';
 import { resolveCategoryVisuals } from '../../utils/categoryVisuals';
@@ -22,11 +22,12 @@ interface SummaryProps {
   dateFilter?: DateFilter;
   categories?: Category[];
   monthlyBudget?: MonthlyBudgetResponse | null;
+  rates?: ExchangeRates | null;
 }
 
 const BALANCE_VISIBLE_KEY = 'gastosapp_balance_visible';
 
-const Summary: React.FC<SummaryProps> = ({ summary, dateFilter, categories = [], monthlyBudget }) => {
+const Summary: React.FC<SummaryProps> = ({ summary, dateFilter, categories = [], monthlyBudget, rates }) => {
   const { mainCurrency } = useCurrencyPreference();
   const [balanceVisible, setBalanceVisible] = useState<boolean>(() => {
     const stored = localStorage.getItem(BALANCE_VISIBLE_KEY);
@@ -45,9 +46,9 @@ const Summary: React.FC<SummaryProps> = ({ summary, dateFilter, categories = [],
 
   const currentConfig = CURRENCY_CONFIGS[mainCurrency] || CURRENCY_CONFIGS.USD;
 
-  const mainTotal = resolveCurrencyTotal(summary, mainCurrency);
-  const mainIncome = resolveIncomeTotal(summary, mainCurrency);
-  const mainBalance = resolveBalanceTotal(summary, mainCurrency);
+  const mainTotal = resolveCurrencyTotal(summary, mainCurrency, rates);
+  const mainIncome = resolveIncomeTotal(summary, mainCurrency, rates);
+  const mainBalance = resolveBalanceTotal(summary, mainCurrency, rates);
   const mainDailyAvg = resolveDailyAvg(summary, mainCurrency);
   const subCurrencies = getFilteredSubCurrencies(mainCurrency);
 
@@ -264,8 +265,8 @@ const Summary: React.FC<SummaryProps> = ({ summary, dateFilter, categories = [],
             {subCurrencies.map(currencyKey => {
               const config = CURRENCY_CONFIGS[currencyKey];
               const totalVal = equivMode === 'expenses'
-                ? resolveCurrencyTotal(summary, currencyKey)
-                : resolveIncomeTotal(summary, currencyKey);
+                ? resolveCurrencyTotal(summary, currencyKey, rates)
+                : resolveIncomeTotal(summary, currencyKey, rates);
               const formattedValue = formatCurrency(totalVal, currencyKey);
               const strLen = formattedValue.length;
               const fontSize = strLen > 11 ? '0.98rem' : strLen >= 9 ? '1.08rem' : '1.22rem';
@@ -380,7 +381,8 @@ const Summary: React.FC<SummaryProps> = ({ summary, dateFilter, categories = [],
               </h3>
             </div>
             {shouldShowToggle && (
-              <button 
+              <button
+                type="button"
                 onClick={() => setShowAllCategories(!showAllCategories)}
                 style={{
                   background: 'none',

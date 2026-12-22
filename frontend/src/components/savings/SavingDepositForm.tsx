@@ -10,6 +10,7 @@ import {
   computeCrossCurrencyEquivalent,
 } from '../common';
 import { ToastContext } from '../ui/Toast';
+import { parseLocalizedNumber } from '../../utils/currencyFormat';
 import { Users, Receipt } from 'lucide-react';
 
 interface SavingDepositFormProps {
@@ -151,7 +152,7 @@ export const SavingDepositForm: React.FC<SavingDepositFormProps> = ({
     e.preventDefault();
     setError(null);
 
-    const parsed = parseFloat(amount.replace(',', '.'));
+    const parsed = parseLocalizedNumber(amount);
     if (isNaN(parsed) || parsed <= 0) {
       const msg = 'El monto debe ser un número válido mayor a 0';
       setError(msg);
@@ -208,7 +209,7 @@ export const SavingDepositForm: React.FC<SavingDepositFormProps> = ({
   };
 
   const effectiveRates = rates;
-  const parsedAmount = parseFloat(amount.replace(',', '.'));
+  const parsedAmount = parseLocalizedNumber(amount);
   const numericAmount = !isNaN(parsedAmount) ? parsedAmount : 0;
   const currentAmount = numericAmount;
   const isSameCurrency = formData.currency === goalCurrency;
@@ -353,7 +354,7 @@ export const SavingDepositForm: React.FC<SavingDepositFormProps> = ({
               textAlign: 'center',
               marginBottom: '1rem',
             }}>
-              🎉 ¡Con este aporte completarás el fondo al 100%!
+              ¡Con este aporte completarás el fondo al 100%!
             </div>
           )}
 

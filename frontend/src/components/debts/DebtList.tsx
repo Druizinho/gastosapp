@@ -299,7 +299,7 @@ const DebtList: React.FC<DebtListProps> = ({ type: propType, onBack }) => {
       if (editingPayment) {
         toast.success('Abono actualizado');
       } else if (updatedDebt.is_settled) {
-        toast.success('🎉 ¡Deuda completamente pagada!');
+        toast.success('¡Deuda completamente pagada!');
       } else {
         toast.success('Abono registrado');
       }

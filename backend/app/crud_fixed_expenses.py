@@ -10,6 +10,7 @@ from decimal import Decimal
 from datetime import datetime, timezone, timedelta
 import calendar
 from .push_service import send_notification_to_user, resolve_notifications_for_entity
+from .time_utils import vet_today
 
 
 async def create_fixed_expense(db: AsyncSession, expense: schemas.FixedExpenseCreate, user_id: UUID, extra_data: dict = None):
@@ -208,7 +209,7 @@ async def delete_fixed_expense(db: AsyncSession, expense_id: UUID, user_id: UUID
 
     checks = db_expense.checks or []
     if not month_year:
-        month_year = datetime.now(timezone.utc).strftime("%Y-%m")
+        month_year = vet_today().strftime("%Y-%m")
 
     year, month = map(int, month_year.split('-'))
     start_of_target_month = datetime(year, month, 1, 0, 0, 0, tzinfo=timezone.utc)
@@ -286,7 +287,7 @@ async def delete_fixed_expense(db: AsyncSession, expense_id: UUID, user_id: UUID
 
 async def get_fixed_expenses_summary(db: AsyncSession, user_id: UUID, month_year: str = None):
     if not month_year:
-        month_year = datetime.now(timezone.utc).strftime("%Y-%m")
+        month_year = vet_today().strftime("%Y-%m")
 
     year, month = map(int, month_year.split('-'))
     start_date = datetime(year, month, 1, tzinfo=timezone.utc)
@@ -451,10 +452,13 @@ async def update_fixed_expense_check(
         new_date = update_dict.get('paid_date', check.paid_date)
         date_changed = ('paid_date' in update_dict and update_dict['paid_date'] != check.paid_date)
         rates = await bcv_service.resolve_rates_for_update(
-            check, target_date=new_date, existing_date=check.paid_date, db=db
+            check, target_date=new_date, existing_date=check.paid_date, db=db, target_currency=new_curr
         )
         eff_manual = bcv_service.resolve_manual_rate_for_update(
             check, new_curr, manual_rate, date_changed=date_changed
+        )
+        rates = await bcv_service.ensure_rates_for_write(
+            rates, new_curr, eff_manual, new_date, db=db
         )
         extra_data = bcv_service.convert_amount(
             amount=new_amount,

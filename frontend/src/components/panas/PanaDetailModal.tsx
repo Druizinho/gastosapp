@@ -12,7 +12,8 @@ import {
   Undo2,
   Layers,
   Plus,
-  Pin
+  Pin,
+  Wrench
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { 
@@ -767,6 +768,9 @@ export const PanaDetailModal: React.FC<PanaDetailModalProps> = ({
                               {isProject && (
                                 <span
                                   style={{
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: '0.25rem',
                                     fontSize: '0.68rem',
                                     padding: '0.12rem 0.45rem',
                                     borderRadius: 'var(--radius-full, 9999px)',
@@ -775,7 +779,8 @@ export const PanaDetailModal: React.FC<PanaDetailModalProps> = ({
                                     fontWeight: 600,
                                   }}
                                 >
-                                  🛠️ Proyecto
+                                  <Wrench size={11} />
+                                  Proyecto
                                 </span>
                               )}
                               {goal.category && (
@@ -803,7 +808,7 @@ export const PanaDetailModal: React.FC<PanaDetailModalProps> = ({
                                 }}
                               >
                                 {goal.is_completed
-                                  ? (isProject ? 'Concluido 🎉' : 'Completado 🎉')
+                                  ? (isProject ? 'Concluido' : 'Completado')
                                   : hasTarget
                                     ? `${Math.round(goal.progress_percentage)}% ${isProject ? 'ejecutado' : 'ahorrado'}`
                                     : 'Cuenta abierta'}

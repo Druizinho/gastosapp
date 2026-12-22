@@ -97,7 +97,7 @@ async def test_push(
     # Save a test notification in the database
     new_notification = models.Notification(
         user_id=user_id,
-        title="Notificación de Prueba 🚀",
+        title="Notificación de Prueba",
         body="¡Esto es una prueba enviada manualmente desde tu entorno local!",
         type="general",
         url="/ajustes",
@@ -243,7 +243,7 @@ async def execute_scheduled_notifications(
             return recipients
 
         # ==========================================
-        # ☀️ MORNING WINDOW (9:00 AM VET)
+        # MORNING WINDOW (9:00 AM VET)
         # ==========================================
         if window == "morning":
             current_month_str = today.strftime("%Y-%m")
@@ -409,7 +409,7 @@ async def execute_scheduled_notifications(
                     )
 
         # ==========================================
-        # 🌙 EVENING WINDOW (7:00 PM / 19:00 VET)
+        # EVENING WINDOW (7:00 PM / 19:00 VET)
         # ==========================================
         elif window == "evening":
             tmr_month_str = tomorrow.strftime("%Y-%m")

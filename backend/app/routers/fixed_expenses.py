@@ -4,6 +4,7 @@ from sqlalchemy.future import select
 from typing import List, Optional
 from uuid import UUID
 from datetime import datetime, date
+import logging
 
 from .. import crud_fixed_expenses, crud, schemas, bcv_service, models, sharing
 from ..database import get_db
@@ -134,10 +135,14 @@ async def check_fixed_expense(
         raise HTTPException(status_code=404, detail="Fixed expense not found")
 
     # Convert the paid amount
+    currency_str = check_data.currency.value if hasattr(check_data.currency, "value") else (check_data.currency or "BS")
     rates = await bcv_service.get_rates_for_date(target_date=check_data.paid_date, db=db)
+    rates = await bcv_service.ensure_rates_for_write(
+        rates, currency_str, check_data.manual_rate, check_data.paid_date, db=db
+    )
     equivalents = bcv_service.convert_amount(
         amount=check_data.paid_amount,
-        currency=check_data.currency.value if check_data.currency else "BS",
+        currency=currency_str,
         rates=rates,
         manual_rate=check_data.manual_rate,
     )
@@ -194,7 +199,14 @@ async def check_fixed_expense(
             user_id=user_id
         )
     except Exception as e:
-        # Compensación atómica: si el cheque falla, purgar inmediatamente el gasto creado
+        # Compensacion atomica: si el cheque falla, revertir sesion y purgar inmediatamente el gasto creado
+        try:
+            await db.rollback()
+        except Exception:
+            logging.getLogger(__name__).exception(
+                "Error rolling back session after failed check_fixed_expense for %s",
+                expense_id,
+            )
         if created_expense_id:
             try:
                 exp_to_del = await db.get(models.Expense, created_expense_id)
@@ -202,7 +214,10 @@ async def check_fixed_expense(
                     await db.delete(exp_to_del)
                     await db.commit()
             except Exception:
-                pass
+                logging.getLogger(__name__).exception(
+                    "Error cleaning up orphan expense %s after failed check_fixed_expense",
+                    created_expense_id,
+                )
         if "unique" in str(e).lower() or "duplicate" in str(e).lower():
             raise HTTPException(status_code=409, detail="Este gasto fijo ya está marcado como pagado para este mes")
         raise

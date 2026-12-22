@@ -38,7 +38,8 @@ export const BottomNav: React.FC<BottomNavProps> = ({ onAddClick }) => {
         <Wrench size={24} />
       </NavLink>
 
-      <button 
+      <button
+        type="button"
         className="nav-fab" 
         onClick={handleAddClick}
         aria-label="Añadir Gasto"

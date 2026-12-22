@@ -12,6 +12,7 @@ from fastapi import HTTPException
 from . import models, schemas, sharing, bcv_service
 from .push_service import send_notification_to_user, resolve_notifications_for_entity
 from .crud_budgets import check_and_notify_budget_thresholds
+from .time_utils import vet_today
 
 
 async def get_saving_goals(
@@ -401,7 +402,7 @@ async def add_saving_deposit(
     if extra_data:
         data.update(extra_data)
 
-    data["deposit_date"] = data.get("deposit_date") or datetime.date.today()
+    data["deposit_date"] = data.get("deposit_date") or vet_today()
 
     expense_id = None
     if register_as_expense:
@@ -467,7 +468,7 @@ async def add_saving_deposit(
                 db=db,
                 share_id=share.id,
                 exclude_user_id=None,
-                title="🎉 ¡Meta de ahorro alcanzada!",
+                title="¡Meta de ahorro alcanzada!",
                 body=f"¡Felicidades! Se completó {ent_noun} compartido '{db_goal.name}' con un {dep_noun} de {user_name} de {data['amount']} {curr_label}!",
                 type="savings",
                 url="/herramientas/ahorros",
@@ -494,7 +495,7 @@ async def add_saving_deposit(
             await send_notification_to_user(
                 db=db,
                 user_id=user_id,
-                title="🎉 ¡Meta de ahorro alcanzada!",
+                title="¡Meta de ahorro alcanzada!",
                 body=f"¡Felicidades! Has completado tu meta '{db_goal.name}'.",
                 type="savings",
                 url="/herramientas/ahorros",

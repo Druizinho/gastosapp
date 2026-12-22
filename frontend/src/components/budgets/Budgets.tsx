@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Plus,
@@ -10,7 +10,8 @@ import {
   Lock,
   RotateCcw,
   Users,
-  ArrowLeft
+  ArrowLeft,
+  AlertTriangle
 } from 'lucide-react';
 import type {
   MonthlyBudgetResponse,
@@ -410,7 +411,7 @@ export const Budgets: React.FC<BudgetsProps> = ({ onBack }) => {
   };
 
   // Fetch budget data
-  const fetchData = async (silent = false, forceRefresh = silent) => {
+  const fetchData = useCallback(async (silent = false, forceRefresh = silent) => {
     const cached = getCachedMonthlyBudget(currentMonthYear);
     if (cached) {
       setBudgetResponse(cached);
@@ -427,7 +428,7 @@ export const Budgets: React.FC<BudgetsProps> = ({ onBack }) => {
         setIsLoading(false);
       }
     }
-  };
+  }, [currentMonthYear]);
 
   useEffect(() => {
     const cached = getCachedMonthlyBudget(currentMonthYear);
@@ -440,7 +441,17 @@ export const Budgets: React.FC<BudgetsProps> = ({ onBack }) => {
     } else {
       fetchData(false, false);
     }
-  }, [currentMonthYear]);
+  }, [currentMonthYear, fetchData]);
+
+  useEffect(() => {
+    const handleDataChanged = () => {
+      fetchData(true, true);
+    };
+    window.addEventListener('gastosapp:data-changed', handleDataChanged);
+    return () => {
+      window.removeEventListener('gastosapp:data-changed', handleDataChanged);
+    };
+  }, [fetchData]);
 
   // Deep-linking: automatically select and open subId if present
   useEffect(() => {
@@ -682,6 +693,7 @@ export const Budgets: React.FC<BudgetsProps> = ({ onBack }) => {
       ) : (
         <>
           <button
+            type="button"
             onClick={() => handleOpenBudgetModal(selectedBudget)}
             title={selectedBudget.is_primary ? 'Editar nombre y moneda' : 'Editar grupo'}
             style={{
@@ -702,6 +714,7 @@ export const Budgets: React.FC<BudgetsProps> = ({ onBack }) => {
           </button>
           {!selectedBudget.is_primary && (
             <button
+              type="button"
               onClick={() =>
                 setConfirmDeleteBudget({
                   isOpen: true,
@@ -791,6 +804,7 @@ export const Budgets: React.FC<BudgetsProps> = ({ onBack }) => {
             }
             footerRight={
               <button
+                type="button"
                 onClick={handleManageCategories}
                 disabled={isLoading}
                 className="app-btn app-btn-sm app-btn-secondary"
@@ -822,6 +836,7 @@ export const Budgets: React.FC<BudgetsProps> = ({ onBack }) => {
               </p>
             </div>
             <button
+              type="button"
               onClick={() => handleOpenBudgetModal(null)}
               className="app-btn app-btn-sm app-btn-primary"
             >
@@ -904,6 +919,7 @@ export const Budgets: React.FC<BudgetsProps> = ({ onBack }) => {
                   Crea un grupo (ej. &quot;Casa & Mercado&quot; o &quot;Gastos Personales&quot;) para reunir categorías y heredarlas del Principal.
                 </p>
                 <button
+                  type="button"
                   onClick={() => handleOpenBudgetModal(null)}
                   className="btn btn-primary"
                   style={{ fontSize: '0.85rem', padding: '0.6rem 1.25rem' }}
@@ -1025,7 +1041,7 @@ export const Budgets: React.FC<BudgetsProps> = ({ onBack }) => {
 
                     {sharedWithMeMembers.length > 0 && (
                       <div
-                        style={{ display: 'inline-flex', alignItems: 'center' }}
+                        style={{ display: 'inline-flex', alignItems: 'center', cursor: 'pointer' }}
                         title={`Compartido por ${b.shared_by || 'Pana'}`}
                         onClick={(e) => {
                           e.stopPropagation();
@@ -1078,7 +1094,7 @@ export const Budgets: React.FC<BudgetsProps> = ({ onBack }) => {
 
                     {isShared && ownBudgetMembers.length > 0 && (
                       <div
-                        style={{ display: 'inline-flex', alignItems: 'center' }}
+                        style={{ display: 'inline-flex', alignItems: 'center', cursor: 'pointer' }}
                         title="Gestionar miembros compartidos"
                         onClick={(e) => {
                           e.stopPropagation();
@@ -1392,6 +1408,7 @@ export const Budgets: React.FC<BudgetsProps> = ({ onBack }) => {
             </div>
             {!selectedBudget.is_primary && !selectedBudget.is_read_only && (
               <button
+                type="button"
                 onClick={() => handleOpenBudgetModal(selectedBudget)}
                 className="app-btn app-btn-sm app-btn-secondary"
               >
@@ -1420,6 +1437,7 @@ export const Budgets: React.FC<BudgetsProps> = ({ onBack }) => {
                 </p>
                 {!selectedBudget.is_read_only && (
                   <button
+                    type="button"
                     onClick={() => handleOpenBudgetModal(selectedBudget)}
                     className="app-btn app-btn-sm app-btn-primary"
                   >
@@ -1625,7 +1643,7 @@ export const Budgets: React.FC<BudgetsProps> = ({ onBack }) => {
                     />
                   );
                 } else {
-                  // Category without limit (limit_amount === 0) -> "⚠️ Falta ingresar límite"
+                  // Category without limit (limit_amount === 0) -> "Falta ingresar límite"
                   const subtitle = (
                     <div>
                       <div
@@ -1639,7 +1657,8 @@ export const Budgets: React.FC<BudgetsProps> = ({ onBack }) => {
                           marginTop: '0.15rem',
                         }}
                       >
-                        ⚠️ Falta ingresar límite
+                        <AlertTriangle size={12} aria-hidden="true" />
+                        <span>Falta ingresar límite</span>
                       </div>
                       {cl.spent_usd > 0 && (
                         <div style={{ fontSize: '0.7rem', color: 'var(--text-tertiary)', marginTop: '0.1rem' }}>

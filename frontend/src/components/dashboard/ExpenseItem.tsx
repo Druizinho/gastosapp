@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import type { Expense, Category } from '../../types';
+import type { Expense, Category, ExchangeRates } from '../../types';
 import { format, parseISO } from 'date-fns';
 import { es } from 'date-fns/locale';
 import { Pencil, Trash2 } from 'lucide-react';
@@ -11,6 +11,7 @@ import { ListCard, ListCardBottomSheet } from '../ui';
 
 interface ExpenseItemProps {
   expense: Expense;
+  rates?: ExchangeRates | null;
   onEdit: (expense: Expense) => void;
   onDelete: (id: string) => void;
   categoryColor?: string;
@@ -28,12 +29,12 @@ const getCurrencyBadge = (currency: string) => {
   }
 };
 
-const ExpenseItem: React.FC<ExpenseItemProps> = ({ expense, onEdit, onDelete, categoryObj, categoryColor }) => {
+const ExpenseItem: React.FC<ExpenseItemProps> = ({ expense, rates, onEdit, onDelete, categoryObj, categoryColor }) => {
   const [isExpanded, setIsExpanded] = useState(false);
   const { mainCurrency } = useCurrencyPreference();
   const effectiveCatObj = categoryObj || (categoryColor ? ({ name: expense.category, color: categoryColor } as Category) : null);
   const { IconComponent, hexColor } = resolveCategoryVisuals(effectiveCatObj, expense.category);
-  const { primaryAmount, secondaryAmount } = formatListCardAmounts(expense, mainCurrency);
+  const { primaryAmount, secondaryAmount } = formatListCardAmounts(expense, mainCurrency, rates);
 
   return (
     <>

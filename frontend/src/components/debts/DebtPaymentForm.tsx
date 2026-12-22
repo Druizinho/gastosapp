@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useContext } from 'react';
-import { Users, Receipt } from 'lucide-react';
+import { Users, Receipt, Info, AlertTriangle } from 'lucide-react';
 import type { DebtPayment, DebtPaymentCreate, DebtPaymentUpdate, ExchangeRates, DebtTransactionType, CurrencyType } from '../../types';
 import { CURRENCY_OPTIONS } from '../../types';
 import { getRates } from '../../api';
@@ -12,6 +12,7 @@ import {
   computeCrossCurrencyEquivalent,
 } from '../common';
 import { ToastContext } from '../ui/Toast';
+import { parseLocalizedNumber } from '../../utils/currencyFormat';
 
 const getLocalToday = () => {
   const d = new Date();
@@ -119,7 +120,7 @@ const DebtPaymentForm: React.FC<DebtPaymentFormProps> = ({
   }, [formData.payment_date]);
 
   // Decimal parsing and cross-currency conversion
-  const parsedAmount = parseFloat(amount.replace(',', '.'));
+  const parsedAmount = parseLocalizedNumber(amount);
   const currentAmount = !isNaN(parsedAmount) ? parsedAmount : 0;
   const isSameCurrency = formData.currency === debtCurrency;
   const isOverpaying = !isEditing && !isIncrease && isSameCurrency && currentAmount > remaining && remaining > 0;
@@ -152,7 +153,7 @@ const DebtPaymentForm: React.FC<DebtPaymentFormProps> = ({
     e.preventDefault();
     setError(null);
 
-    const parsed = parseFloat(amount.replace(',', '.'));
+    const parsed = parseLocalizedNumber(amount);
     if (isNaN(parsed) || parsed <= 0) {
       const msg = 'El monto debe ser un número válido mayor a 0';
       setError(msg);
@@ -198,7 +199,7 @@ const DebtPaymentForm: React.FC<DebtPaymentFormProps> = ({
     setShowConfirm(false);
     setError(null);
 
-    const parsed = parseFloat(amount.replace(',', '.'));
+    const parsed = parseLocalizedNumber(amount);
     const effectiveRates = rates;
     const parsedRate = resolveSubmittedManualRate({
       manualRate,
@@ -314,9 +315,13 @@ const DebtPaymentForm: React.FC<DebtPaymentFormProps> = ({
             fontSize: '0.8rem',
             lineHeight: 1.4,
             border: '1px solid rgba(59, 130, 246, 0.15)',
-            marginBottom: '1rem'
+            marginBottom: '1rem',
+            display: 'flex',
+            alignItems: 'flex-start',
+            gap: '0.5rem',
           }}>
-            💡 Puedes abonar en una moneda diferente a la original. El sistema guardará la tasa de cambio oficial automáticamente.
+            <Info size={15} style={{ flexShrink: 0, marginTop: '1px' }} />
+            <span>Puedes abonar en una moneda diferente a la original. El sistema guardará la tasa de cambio oficial automáticamente.</span>
           </div>
 
           {isOverpaying && (
@@ -328,9 +333,13 @@ const DebtPaymentForm: React.FC<DebtPaymentFormProps> = ({
               fontSize: '0.82rem',
               lineHeight: 1.4,
               fontWeight: 500,
-              marginBottom: '1rem'
+              marginBottom: '1rem',
+              display: 'flex',
+              alignItems: 'flex-start',
+              gap: '0.5rem',
             }}>
-              ⚠️ El monto ingresado supera el saldo pendiente. Se te pedirá confirmación al enviar.
+              <AlertTriangle size={15} style={{ flexShrink: 0, marginTop: '1px' }} />
+              <span>El monto ingresado supera el saldo pendiente. Se te pedirá confirmación al enviar.</span>
             </div>
           )}
 

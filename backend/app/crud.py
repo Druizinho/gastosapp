@@ -1,6 +1,6 @@
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.future import select
-from sqlalchemy import extract, func, case, text, update, delete
+from sqlalchemy import extract, func, case, and_, text, update, delete
 from sqlalchemy.exc import IntegrityError
 from fastapi import HTTPException
 from typing import Optional, List
@@ -11,6 +11,7 @@ from . import models, schemas
 from .database import engine
 from decimal import Decimal
 from .crud_budgets import check_and_notify_budget_thresholds
+from .time_utils import vet_today
 
 if not hasattr(models, "Budget"):
     models.Budget = models.MonthlyBudget
@@ -26,7 +27,7 @@ async def create_expense(db: AsyncSession, expense: schemas.ExpenseCreate, user_
     if not db_expense.category or not db_expense.category.strip():
         db_expense.category = "Sin Categoría"
     if not db_expense.date:
-        db_expense.date = date.today()
+        db_expense.date = vet_today()
         
     db.add(db_expense)
     exp_date = db_expense.date
@@ -35,7 +36,7 @@ async def create_expense(db: AsyncSession, expense: schemas.ExpenseCreate, user_
     await db.refresh(db_expense)
     return db_expense
 
-async def get_expenses(db: AsyncSession, user_id: UUID, skip: int = 0, limit: int = 100, date_from: date = None, date_to: date = None):
+async def get_expenses(db: AsyncSession, user_id: UUID, skip: int = 0, limit: int = 1000, date_from: date = None, date_to: date = None):
     query = select(models.Expense).filter(models.Expense.user_id == user_id)
     
     if date_from:
@@ -84,32 +85,60 @@ async def delete_expense(db: AsyncSession, expense_id: UUID, user_id: UUID):
     await check_and_notify_budget_thresholds(db, user_id, exp_date, allow_notify=False)
     return True
 
-async def get_summary(db: AsyncSession, user_id: UUID):
-    # Base query helpers
-    def sum_cols():
-        return [
-            func.coalesce(func.sum(models.Expense.amount_bs), 0),
-            func.coalesce(func.sum(models.Expense.amount_usd), 0),
-            func.coalesce(func.sum(func.coalesce(models.Expense.amount_eur, models.Expense.amount_usd)), 0),
-            func.coalesce(func.sum(func.coalesce(models.Expense.amount_usdt, models.Expense.amount_usd)), 0)
-        ]
+def _effective_eur_expr(model):
+    return func.coalesce(
+        model.amount_eur,
+        case(
+            (
+                and_(
+                    model.amount_bs.isnot(None),
+                    model.amount_bs > 0,
+                    model.rate_eur_bs.isnot(None),
+                    model.rate_eur_bs > 0,
+                ),
+                model.amount_bs / model.rate_eur_bs,
+            ),
+            else_=model.amount_usd,
+        ),
+    )
 
-    def income_sum_cols():
-        return [
-            func.coalesce(func.sum(models.Income.amount_bs), 0),
-            func.coalesce(func.sum(models.Income.amount_usd), 0),
-            func.coalesce(func.sum(func.coalesce(models.Income.amount_eur, models.Income.amount_usd)), 0),
-            func.coalesce(func.sum(func.coalesce(models.Income.amount_usdt, models.Income.amount_usd)), 0)
-        ]
-        
+
+def _effective_usdt_expr(model):
+    return func.coalesce(
+        model.amount_usdt,
+        case(
+            (
+                and_(
+                    model.amount_bs.isnot(None),
+                    model.amount_bs > 0,
+                    model.rate_usdt_bs.isnot(None),
+                    model.rate_usdt_bs > 0,
+                ),
+                model.amount_bs / model.rate_usdt_bs,
+            ),
+            else_=model.amount_usd,
+        ),
+    )
+
+
+def _summary_sum_cols(model):
+    return [
+        func.coalesce(func.sum(model.amount_bs), 0),
+        func.coalesce(func.sum(model.amount_usd), 0),
+        func.coalesce(func.sum(_effective_eur_expr(model)), 0),
+        func.coalesce(func.sum(_effective_usdt_expr(model)), 0),
+    ]
+
+
+async def get_summary(db: AsyncSession, user_id: UUID):
     # Total spent
-    total_result = await db.execute(select(*sum_cols()).filter(models.Expense.user_id == user_id))
+    total_result = await db.execute(select(*_summary_sum_cols(models.Expense)).filter(models.Expense.user_id == user_id))
     total_bs, total_usd, total_eur, total_usdt = total_result.first()
 
     # Total this month
-    today = date.today()
+    today = vet_today()
     month_result = await db.execute(
-        select(*sum_cols())
+        select(*_summary_sum_cols(models.Expense))
         .filter(models.Expense.user_id == user_id)
         .filter(extract('year', models.Expense.date) == today.year)
         .filter(extract('month', models.Expense.date) == today.month)
@@ -118,13 +147,13 @@ async def get_summary(db: AsyncSession, user_id: UUID):
 
     # Total income (all-time)
     income_total_result = await db.execute(
-        select(*income_sum_cols()).filter(models.Income.user_id == user_id)
+        select(*_summary_sum_cols(models.Income)).filter(models.Income.user_id == user_id)
     )
     income_total_bs, income_total_usd, income_total_eur, income_total_usdt = income_total_result.first()
 
     # Total income this month
     income_month_result = await db.execute(
-        select(*income_sum_cols())
+        select(*_summary_sum_cols(models.Income))
         .filter(models.Income.user_id == user_id)
         .filter(extract('year', models.Income.date) == today.year)
         .filter(extract('month', models.Income.date) == today.month)
@@ -133,7 +162,7 @@ async def get_summary(db: AsyncSession, user_id: UUID):
 
     # By category (strictly from models.Expense)
     category_result = await db.execute(
-        select(models.Expense.category, *sum_cols())
+        select(models.Expense.category, *_summary_sum_cols(models.Expense))
         .filter(models.Expense.user_id == user_id)
         .group_by(models.Expense.category)
     )
@@ -178,25 +207,9 @@ async def get_summary(db: AsyncSession, user_id: UUID):
 
 async def get_summary_range(db: AsyncSession, user_id: UUID, date_from: date, date_to: date):
     """Calcula totales y desglose por categoría para un rango de fechas arbitrario."""
-    def sum_cols():
-        return [
-            func.coalesce(func.sum(models.Expense.amount_bs), 0),
-            func.coalesce(func.sum(models.Expense.amount_usd), 0),
-            func.coalesce(func.sum(func.coalesce(models.Expense.amount_eur, models.Expense.amount_usd)), 0),
-            func.coalesce(func.sum(func.coalesce(models.Expense.amount_usdt, models.Expense.amount_usd)), 0)
-        ]
-
-    def income_sum_cols():
-        return [
-            func.coalesce(func.sum(models.Income.amount_bs), 0),
-            func.coalesce(func.sum(models.Income.amount_usd), 0),
-            func.coalesce(func.sum(func.coalesce(models.Income.amount_eur, models.Income.amount_usd)), 0),
-            func.coalesce(func.sum(func.coalesce(models.Income.amount_usdt, models.Income.amount_usd)), 0)
-        ]
-
     # Totales del rango (expenses)
     total_result = await db.execute(
-        select(*sum_cols())
+        select(*_summary_sum_cols(models.Expense))
         .filter(models.Expense.user_id == user_id)
         .filter(models.Expense.date >= date_from)
         .filter(models.Expense.date <= date_to)
@@ -205,7 +218,7 @@ async def get_summary_range(db: AsyncSession, user_id: UUID, date_from: date, da
 
     # Totales del rango (incomes)
     income_result = await db.execute(
-        select(*income_sum_cols())
+        select(*_summary_sum_cols(models.Income))
         .filter(models.Income.user_id == user_id)
         .filter(models.Income.date >= date_from)
         .filter(models.Income.date <= date_to)
@@ -214,7 +227,7 @@ async def get_summary_range(db: AsyncSession, user_id: UUID, date_from: date, da
 
     # Por categoría (strictly from models.Expense)
     category_result = await db.execute(
-        select(models.Expense.category, *sum_cols())
+        select(models.Expense.category, *_summary_sum_cols(models.Expense))
         .filter(models.Expense.user_id == user_id)
         .filter(models.Expense.date >= date_from)
         .filter(models.Expense.date <= date_to)
@@ -320,10 +333,7 @@ async def _build_period_series(db: AsyncSession, user_id: UUID, date_from: date,
     exp_query = (
         select(
             models.Expense.date,
-            func.coalesce(func.sum(models.Expense.amount_bs), 0),
-            func.coalesce(func.sum(models.Expense.amount_usd), 0),
-            func.coalesce(func.sum(func.coalesce(models.Expense.amount_eur, models.Expense.amount_usd)), 0),
-            func.coalesce(func.sum(func.coalesce(models.Expense.amount_usdt, models.Expense.amount_usd)), 0),
+            *_summary_sum_cols(models.Expense),
         )
         .filter(models.Expense.user_id == user_id)
         .filter(models.Expense.date >= date_from)
@@ -346,10 +356,7 @@ async def _build_period_series(db: AsyncSession, user_id: UUID, date_from: date,
     inc_query = (
         select(
             models.Income.date,
-            func.coalesce(func.sum(models.Income.amount_bs), 0),
-            func.coalesce(func.sum(models.Income.amount_usd), 0),
-            func.coalesce(func.sum(func.coalesce(models.Income.amount_eur, models.Income.amount_usd)), 0),
-            func.coalesce(func.sum(func.coalesce(models.Income.amount_usdt, models.Income.amount_usd)), 0),
+            *_summary_sum_cols(models.Income),
         )
         .filter(models.Income.user_id == user_id)
         .filter(models.Income.date >= date_from)

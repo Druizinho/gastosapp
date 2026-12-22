@@ -3,6 +3,7 @@ from sqlalchemy.future import select
 from sqlalchemy.orm import selectinload
 from sqlalchemy.orm.attributes import set_committed_value
 from sqlalchemy import func
+from fastapi import HTTPException
 from typing import List, Optional
 from uuid import UUID
 from datetime import datetime, timezone, timedelta, date
@@ -10,6 +11,18 @@ import calendar
 from decimal import Decimal
 from . import models, schemas, sharing
 from .push_service import resolve_notifications_for_entity
+from .time_utils import vet_today
+
+
+def _effective_income_alt_amount(alt_amount, amount_bs, rate_alt_bs, amount_usd) -> Decimal:
+    if alt_amount is not None:
+        return Decimal(str(alt_amount))
+    if amount_bs is not None and rate_alt_bs is not None:
+        bs_dec = Decimal(str(amount_bs))
+        rate_dec = Decimal(str(rate_alt_bs))
+        if bs_dec > 0 and rate_dec > 0:
+            return bs_dec / rate_dec
+    return Decimal(str(amount_usd or 0))
 
 
 def _populate_income_template_info(inc: models.Income, template: Optional[models.EstimatedIncome] = None) -> models.Income:
@@ -61,10 +74,22 @@ async def _recalculate_or_delete_income_check(
             db_check.amount_usdt = Decimal("0")
             return db_check
 
-    total_usd = sum(Decimal(str(i.amount_usd or 0)) for i in linked)
-    total_bs = sum(Decimal(str(i.amount_bs or 0)) for i in linked)
-    total_eur = sum(Decimal(str(i.amount_eur or 0)) for i in linked)
-    total_usdt = sum(Decimal(str(i.amount_usdt or 0)) for i in linked)
+    total_usd = sum((Decimal(str(i.amount_usd or 0)) for i in linked), Decimal("0"))
+    total_bs = sum((Decimal(str(i.amount_bs or 0)) for i in linked), Decimal("0"))
+    total_eur = sum(
+        (
+            _effective_income_alt_amount(i.amount_eur, i.amount_bs, i.rate_eur_bs, i.amount_usd)
+            for i in linked
+        ),
+        Decimal("0"),
+    )
+    total_usdt = sum(
+        (
+            _effective_income_alt_amount(i.amount_usdt, i.amount_bs, i.rate_usdt_bs, i.amount_usd)
+            for i in linked
+        ),
+        Decimal("0"),
+    )
 
     db_check.amount_usd = total_usd
     db_check.amount_bs = total_bs
@@ -90,7 +115,7 @@ async def _recalculate_or_delete_income_check(
         else:
             db_check.real_amount = total_usd if total_usd > 0 else total_bs
 
-    db_check.payment_date = max((i.date for i in linked if i.date), default=date.today())
+    db_check.payment_date = max((i.date for i in linked if i.date), default=vet_today())
     db_check.rate_usd_bs = linked[-1].rate_usd_bs
     db_check.rate_eur_bs = linked[-1].rate_eur_bs
     db_check.rate_usdt_bs = linked[-1].rate_usdt_bs
@@ -183,7 +208,7 @@ async def delete_estimated_income(db: AsyncSession, income_id: UUID, user_id: UU
 
     checks = db_income.checks or []
     if not month_year:
-        month_year = datetime.now(timezone.utc).strftime("%Y-%m")
+        month_year = vet_today().strftime("%Y-%m")
 
     year, month = map(int, month_year.split('-'))
     start_of_target_month = datetime(year, month, 1, 0, 0, 0, tzinfo=timezone.utc)
@@ -274,13 +299,18 @@ async def check_income(db: AsyncSession, income_id: UUID, check: schemas.IncomeC
             month_year=check.month_year,
             real_amount=Decimal(str(check.real_amount)),
             currency=getattr(check.currency, "value", check.currency) or "BS",
-            payment_date=check.payment_date or date.today(),
+            payment_date=check.payment_date or vet_today(),
             is_partial=bool(check.is_partial),
             pending_date=check.pending_date if check.is_partial else None,
             notes=check.notes,
         )
         db.add(db_check)
     else:
+        if not db_check.is_partial:
+            raise HTTPException(
+                status_code=409,
+                detail="Este ingreso estimado ya fue confirmado por completo para este mes",
+            )
         db_check.is_partial = bool(check.is_partial)
         db_check.pending_date = check.pending_date if check.is_partial else None
         db_check.notes = check.notes
@@ -297,7 +327,7 @@ async def check_income(db: AsyncSession, income_id: UUID, check: schemas.IncomeC
         user_id=user_id,
         amount=check.real_amount,
         currency=currency_val,
-        date=check.payment_date or date.today(),
+        date=check.payment_date or vet_today(),
         category=cat,
         description=desc,
         income_check_id=db_check.id,
@@ -387,7 +417,7 @@ async def create_income(
                 month_year=month_year,
                 real_amount=Decimal(str(income.amount)),
                 currency=getattr(income.currency, "value", income.currency) or "BS",
-                payment_date=income.date or date.today(),
+                payment_date=income.date or vet_today(),
                 is_partial=new_is_partial,
                 pending_date=pending_date if (is_partial or is_partial is None) else None,
             )
@@ -408,7 +438,7 @@ async def create_income(
         user_id=user_id,
         amount=income.amount,
         currency=getattr(income.currency, "value", income.currency),
-        date=income.date or date.today(),
+        date=income.date or vet_today(),
         category=cat,
         description=income.description,
         income_check_id=db_check.id if db_check else None,
@@ -435,7 +465,7 @@ async def get_incomes(
     db: AsyncSession,
     user_id: UUID,
     skip: int = 0,
-    limit: int = 200,
+    limit: int = 1000,
     date_from: Optional[date] = None,
     date_to: Optional[date] = None
 ) -> List[models.Income]:

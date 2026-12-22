@@ -708,6 +708,46 @@ async def _get_monthly_category_spending(
     return cat_spent_lower, cat_spent_raw
 
 
+async def _resolve_budget_rates(db: AsyncSession, rates: Optional[dict]) -> dict:
+    resolved = dict(rates) if isinstance(rates, dict) else {}
+    is_pos = bcv_service._is_positive_rate
+    is_sentinel = (
+        is_pos(resolved.get("usd_bs"))
+        and is_pos(resolved.get("eur_bs"))
+        and is_pos(resolved.get("usdt_bs"))
+        and Decimal(str(resolved["usd_bs"])) == Decimal("1")
+        and Decimal(str(resolved["eur_bs"])) == Decimal("1")
+        and Decimal(str(resolved["usdt_bs"])) == Decimal("1")
+    )
+    if (
+        not is_pos(resolved.get("usd_bs"))
+        or not is_pos(resolved.get("eur_bs"))
+        or not is_pos(resolved.get("usdt_bs"))
+        or is_sentinel
+    ):
+        try:
+            res = await db.execute(
+                select(models.DailyRate)
+                .where(models.DailyRate.usd_bs > 0)
+                .order_by(models.DailyRate.fecha.desc())
+                .limit(1)
+            )
+            scalars = res.scalars() if hasattr(res, "scalars") else None
+            row = scalars.first() if (scalars is not None and hasattr(scalars, "first")) else None
+            if row is not None and is_pos(getattr(row, "usd_bs", None)):
+                if is_sentinel:
+                    resolved.pop("usd_cash_bs", None)
+                for key in ("usd_bs", "eur_bs", "usdt_bs"):
+                    row_val = getattr(row, key, None)
+                    if is_sentinel:
+                        resolved[key] = Decimal(str(row_val)) if is_pos(row_val) else None
+                    elif not is_pos(resolved.get(key)) and is_pos(row_val):
+                        resolved[key] = Decimal(str(row_val))
+        except Exception:
+            pass
+    return resolved
+
+
 async def get_monthly_budget_view(
     db: AsyncSession,
     user_id: UUID,
@@ -720,7 +760,7 @@ async def get_monthly_budget_view(
     category limits across multiple budgets, deduplicated totals, and master-detail info.
     """
     budgets = await get_or_clone_monthly_budgets(db, user_id, month_year, allow_auto_clone=allow_auto_clone)
-    rates = bcv_service.get_rates_instant_or_cached()
+    rates = await _resolve_budget_rates(db, bcv_service.get_rates_instant_or_cached())
 
     primary_budget = next((b for b in budgets if b.is_primary), budgets[0] if budgets else None)
     target_currency = primary_budget.currency if primary_budget else 'USD_BCV'
@@ -2464,7 +2504,7 @@ async def check_and_notify_budget_thresholds(
         if not budgets:
             return
 
-        rates = bcv_service.get_rates_instant_or_cached()
+        rates = await _resolve_budget_rates(db, bcv_service.get_rates_instant_or_cached())
         usd_bs = rates.get("usd_bs")
         eur_bs = rates.get("eur_bs")
         usdt_bs = rates.get("usdt_bs")

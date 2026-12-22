@@ -1,7 +1,7 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useSearchParams, useNavigate } from 'react-router-dom';
-import { getExpenses, getSummaryRange, createExpense, updateExpense, deleteExpense, getMonthlyBudget, getCachedMonthlyBudget, createIncome } from '../../api';
-import type { Expense, RangeSummaryResponse, ExpenseCreate, ExpenseUpdate, DateFilter, DatePreset, MonthlyBudgetResponse, IncomeCreate, IncomeUpdate } from '../../types';
+import { getExpenses, getSummaryRange, createExpense, updateExpense, deleteExpense, getMonthlyBudget, getCachedMonthlyBudget, createIncome, getRates } from '../../api';
+import type { Expense, RangeSummaryResponse, ExpenseCreate, ExpenseUpdate, DateFilter, DatePreset, MonthlyBudgetResponse, IncomeCreate, IncomeUpdate, ExchangeRates } from '../../types';
 import { useAuth } from '../../context/AuthContext';
 import { useCategories } from '../../context/CategoriesContext';
 import { useToast } from '../ui/Toast';
@@ -31,6 +31,8 @@ const Dashboard: React.FC = () => {
   const [expenses, setExpenses] = useState<Expense[]>([]);
   const [summary, setSummary] = useState<RangeSummaryResponse | null>(null);
   const [monthlyBudget, setMonthlyBudget] = useState<MonthlyBudgetResponse | null>(null);
+  const [rates, setRates] = useState<ExchangeRates | null>(null);
+  const fetchRequestIdRef = useRef(0);
   
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [editingExpense, setEditingExpense] = useState<Expense | null>(null);
@@ -40,13 +42,15 @@ const Dashboard: React.FC = () => {
   const [confirmDelete, setConfirmDelete] = useState({ isOpen: false, expenseId: '' });
 
   const fetchData = useCallback(async (silent = false) => {
+    const requestId = ++fetchRequestIdRef.current;
     if (!silent) setIsLoading(true);
     setLoadError(false);
     try {
       // Helper function to resolve dates based on preset
       const resolveDates = (filter: DateFilter) => {
         const today = new Date();
-        const yyyyMmDd = (d: Date) => d.toISOString().split('T')[0];
+        const yyyyMmDd = (d: Date) =>
+          `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
         
         let from = filter.from;
         let to = filter.to;
@@ -55,8 +59,8 @@ const Dashboard: React.FC = () => {
           from = yyyyMmDd(today);
           to = from;
         } else if (filter.preset === 'week') {
-          const firstDay = new Date(today.setDate(today.getDate() - today.getDay()));
-          const lastDay = new Date(today.setDate(today.getDate() - today.getDay() + 6));
+          const firstDay = new Date(today.getFullYear(), today.getMonth(), today.getDate() - today.getDay());
+          const lastDay = new Date(today.getFullYear(), today.getMonth(), today.getDate() - today.getDay() + 6);
           from = yyyyMmDd(firstDay);
           to = yyyyMmDd(lastDay);
         } else if (filter.preset === 'month') {
@@ -81,35 +85,48 @@ const Dashboard: React.FC = () => {
 
       // Si es "custom" pero no hay fechas, no podemos hacer fetch
       if (dateFilter.preset === 'custom' && (!dateFilter.from || !dateFilter.to)) {
-        if (!silent) setIsLoading(false);
         return;
       }
 
       if (dateFilter.preset === 'month') {
-        const monthYear = resolved.from ? resolved.from.slice(0, 7) : new Date().toISOString().slice(0, 7);
+        const now = new Date();
+        const localMonthYear = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+        const monthYear = resolved.from ? resolved.from.slice(0, 7) : localMonthYear;
         const cachedBudget = getCachedMonthlyBudget(monthYear);
-        if (cachedBudget) {
+        if (cachedBudget && requestId === fetchRequestIdRef.current) {
           setMonthlyBudget(cachedBudget);
         }
         getMonthlyBudget(monthYear)
-          .then((b) => setMonthlyBudget(b))
+          .then((b) => {
+            if (requestId !== fetchRequestIdRef.current) return;
+            setMonthlyBudget(b);
+          })
           .catch((err) => console.error('Error fetching monthly budget:', err));
       } else {
         setMonthlyBudget(null);
       }
 
-      const [expensesData, summaryData] = await Promise.all([
+      const [expensesData, summaryData, ratesData] = await Promise.all([
         getExpenses(resolved.from, resolved.to),
         getSummaryRange(resolved.from, resolved.to),
+        getRates().catch((err) => {
+          console.error('Error fetching rates:', err);
+          return null;
+        }),
       ]);
+      if (requestId !== fetchRequestIdRef.current) return;
       setExpenses(expensesData);
       setSummary(summaryData);
+      if (ratesData) setRates(ratesData);
     } catch (error) {
+      if (requestId !== fetchRequestIdRef.current) return;
       console.error('Error fetching data:', error);
       setLoadError(true);
     } finally {
-      if (!silent) setIsLoading(false);
-      setIsInitialLoad(false);
+      if (requestId === fetchRequestIdRef.current) {
+        setIsLoading(false);
+        setIsInitialLoad(false);
+      }
     }
   }, [dateFilter]);
 
@@ -165,7 +182,7 @@ const Dashboard: React.FC = () => {
       await fetchData(true);
     } catch (error) {
       console.error('Error saving expense:', error);
-      alert('Failed to save expense');
+      throw error;
     }
   };
 
@@ -183,7 +200,7 @@ const Dashboard: React.FC = () => {
       });
     } catch (error) {
       console.error('Error saving income:', error);
-      toast.error('Error al registrar ingreso');
+      throw error;
     }
   };
 
@@ -265,6 +282,7 @@ const Dashboard: React.FC = () => {
               No se pudo conectar con el servidor. Puede que esté iniciando tras unos minutos de inactividad.
             </p>
             <button
+              type="button"
               onClick={() => { setIsLoading(true); setIsInitialLoad(true); fetchData(); }}
               className="tactile-press dashboard-retry-btn"
             >
@@ -277,13 +295,14 @@ const Dashboard: React.FC = () => {
           <>
             <PushPermissionBanner />
             <PeriodSelector filter={dateFilter} onChange={setDateFilter} />
-            <Summary summary={summary} dateFilter={dateFilter} categories={categories} monthlyBudget={monthlyBudget} />
+            <Summary summary={summary} dateFilter={dateFilter} categories={categories} monthlyBudget={monthlyBudget} rates={rates} />
             <div className="list-header mt-8 mb-4">
               <h2>Gastos del Período</h2>
             </div>
             <ExpenseList 
               expenses={expenses} 
               categories={categories}
+              rates={rates}
               onEdit={handleEditExpense} 
               onDelete={handleDeleteExpense}
             />

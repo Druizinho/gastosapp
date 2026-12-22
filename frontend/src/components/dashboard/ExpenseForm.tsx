@@ -1,4 +1,4 @@
-import { useState, useEffect, useContext } from 'react';
+import { useState, useEffect, useContext, useRef } from 'react';
 import type { ExpenseCreate, ExpenseUpdate, Expense, CurrencyType, ExchangeRates, Income, IncomeCreate, IncomeUpdate, EstimatedIncome } from '../../types';
 import { CURRENCY_OPTIONS, getCurrencyLabel } from '../../types';
 import { getRates, getMonthlyIncomes } from '../../api';
@@ -6,7 +6,7 @@ import { CategorySelect, ExchangeRateField, getInitialManualRate, resolveSubmitt
 import { useCategories } from '../../context/CategoriesContext';
 import { SegmentedTabs } from '../ui/SegmentedTabs';
 import { ToastContext } from '../ui/Toast';
-import { formatAmountForInput, convertItemAmountToTargetCurrency } from '../../utils/currencyFormat';
+import { formatAmountForInput, convertItemAmountToTargetCurrency, parseLocalizedNumber } from '../../utils/currencyFormat';
 
 interface ExpenseFormProps {
   initialData?: Expense | null;
@@ -67,6 +67,7 @@ const ExpenseForm: React.FC<ExpenseFormProps> = ({
 
   const [rates, setRates] = useState<ExchangeRates | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const submittingRef = useRef(false);
 
   const [pendingTemplates, setPendingTemplates] = useState<EstimatedIncome[]>([]);
   const [selectedTemplateId, setSelectedTemplateId] = useState<string>('');
@@ -94,25 +95,34 @@ const ExpenseForm: React.FC<ExpenseFormProps> = ({
       const initRate = getInitialManualRate(initialData);
       setManualRate(initRate);
       setShowManualRate(Boolean(initRate));
-    } else {
-      if (mode === 'income') {
+    }
+  }, [initialData, initialIncomeData]);
+
+  useEffect(() => {
+    if (initialData || initialIncomeData) return;
+
+    if (mode === 'income') {
+      setCategory((prev) => {
         const categoryExistsInIncome = incomeCategories.some(
-          (c) => c.name.toLowerCase() === category?.trim().toLowerCase()
+          (c) => c.name.toLowerCase() === prev?.trim().toLowerCase()
         );
-        if (!categoryExistsInIncome || category === 'Sin Categoría') {
-          const defaultCat = incomeCategories.find((c) => c.name === 'Otros ingresos')?.name
+        if (!categoryExistsInIncome || prev === 'Sin Categoría') {
+          return incomeCategories.find((c) => c.name === 'Otros ingresos')?.name
             || incomeCategories[0]?.name
             || 'Otros ingresos';
-          setCategory(defaultCat);
         }
-      } else {
+        return prev;
+      });
+    } else {
+      setCategory((prev) => {
         const categoryExistsInExpense = categories.some(
-          (c) => c.name.toLowerCase() === category?.trim().toLowerCase()
+          (c) => c.name.toLowerCase() === prev?.trim().toLowerCase()
         );
-        if (!categoryExistsInExpense || category === 'Otros ingresos' || !category) {
-          setCategory(categories[0]?.name || 'Sin Categoría');
+        if (!categoryExistsInExpense || prev === 'Otros ingresos' || !prev) {
+          return categories[0]?.name || 'Sin Categoría';
         }
-      }
+        return prev;
+      });
     }
   }, [initialData, initialIncomeData, categories, incomeCategories, mode]);
 
@@ -212,13 +222,19 @@ const ExpenseForm: React.FC<ExpenseFormProps> = ({
     const remaining = check && check.is_partial && expectedNum > realNum
       ? Number((expectedNum - realNum).toFixed(2))
       : expectedNum;
-    if (remaining > 0 && (!amount.trim() || Number(amount) <= 0 || prevTemplateId !== tplId)) {
+    const currentParsedAmount = parseLocalizedNumber(amount);
+    if (
+      remaining > 0 &&
+      (!amount.trim() || !Number.isFinite(currentParsedAmount) || currentParsedAmount <= 0 || prevTemplateId !== tplId)
+    ) {
       setAmount(formatAmountForInput(remaining));
     }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submittingRef.current) return;
+    submittingRef.current = true;
     setSubmitError(null);
 
     let effectiveCategory = category?.trim();
@@ -240,11 +256,14 @@ const ExpenseForm: React.FC<ExpenseFormProps> = ({
       }
     }
 
-    if (!amount || !description || !effectiveCategory) return;
+    if (!amount || !description || !effectiveCategory) {
+      submittingRef.current = false;
+      return;
+    }
 
     setIsSubmitting(true);
     try {
-      const parsedAmount = parseFloat(amount.replace(',', '.'));
+      const parsedAmount = parseLocalizedNumber(amount);
       const effectiveRates = rates;
       const parsedManualRate = resolveSubmittedManualRate({
         manualRate,
@@ -255,11 +274,10 @@ const ExpenseForm: React.FC<ExpenseFormProps> = ({
         rates: effectiveRates,
       });
 
-      if (isNaN(parsedAmount) || parsedAmount <= 0) {
+      if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
         const errorMsg = 'Por favor ingresa un monto válido mayor a 0';
         setSubmitError(errorMsg);
         if (toast) toast.error(errorMsg);
-        setIsSubmitting(false);
         return;
       }
 
@@ -356,6 +374,7 @@ const ExpenseForm: React.FC<ExpenseFormProps> = ({
         toast.error(errorMsg);
       }
     } finally {
+      submittingRef.current = false;
       setIsSubmitting(false);
     }
   };
@@ -508,11 +527,10 @@ const ExpenseForm: React.FC<ExpenseFormProps> = ({
             <div className="form-group half">
               <label>Monto</label>
               <input
-                type="number"
-                step="0.01"
-                min="0.01"
+                type="text"
+                inputMode="decimal"
                 value={amount}
-                onChange={(e) => setAmount(e.target.value)}
+                onChange={(e) => setAmount(e.target.value.replace(/[^0-9.,]/g, ''))}
                 required
                 placeholder="0.00"
               />

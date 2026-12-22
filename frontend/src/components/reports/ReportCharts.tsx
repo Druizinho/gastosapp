@@ -1,4 +1,14 @@
 import React, { forwardRef, useState, useMemo, useEffect } from 'react';
+import {
+  X,
+  Sparkles,
+  Zap,
+  AlertTriangle,
+  Scale,
+  Flame,
+  TrendingDown,
+  BarChart3,
+} from 'lucide-react';
 import type { MainCurrencyPreference, TimeSeriesBucket, CategoryComparisonItem } from '../../types';
 import { formatCurrencyAmount, toNumeric } from '../../utils/currencyFormat';
 
@@ -27,6 +37,34 @@ const COLOR_PERIOD_A = 'var(--text-secondary, #64748B)';
 const COLOR_PERIOD_B = 'var(--tool-budgets, #6366F1)';
 
 const SVG_FONT_FAMILY = "system-ui, -apple-system, 'Inter', 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif";
+
+type InsightIconKey =
+  | 'sparkles'
+  | 'zap'
+  | 'alert'
+  | 'scale'
+  | 'flame'
+  | 'trending-down'
+  | 'bar-chart';
+
+function renderInsightIcon(icon: InsightIconKey): React.ReactNode {
+  switch (icon) {
+    case 'sparkles':
+      return <Sparkles size={16} aria-hidden="true" />;
+    case 'zap':
+      return <Zap size={16} aria-hidden="true" />;
+    case 'alert':
+      return <AlertTriangle size={16} aria-hidden="true" />;
+    case 'scale':
+      return <Scale size={16} aria-hidden="true" />;
+    case 'flame':
+      return <Flame size={16} aria-hidden="true" />;
+    case 'trending-down':
+      return <TrendingDown size={16} aria-hidden="true" />;
+    case 'bar-chart':
+      return <BarChart3 size={16} aria-hidden="true" />;
+  }
+}
 
 const CARD_CONTAINER_STYLE: React.CSSProperties = {
   display: 'flex',
@@ -786,7 +824,8 @@ export const CategoryDonutChart = forwardRef<SVGSVGElement, CategoryDonutChartPr
                     cursor: 'pointer',
                   }}
                 >
-                  Cerrar desglose ✕
+                  <span>Cerrar desglose</span>
+                  <X size={14} aria-hidden="true" />
                 </button>
               </div>
             </div>
@@ -933,7 +972,7 @@ export const CashflowTrendChart = forwardRef<SVGSVGElement, CashflowTrendChartPr
       if (parsedSeries.length === 0) return null;
       if (netTotal > 0) {
         return {
-          icon: '✨',
+          icon: 'sparkles' as InsightIconKey,
           badge: 'Balance neto positivo',
           detail: `+${formatCurrencyAmount(netTotal, currency)}`,
           color: COLOR_INCOME,
@@ -945,7 +984,7 @@ export const CashflowTrendChart = forwardRef<SVGSVGElement, CashflowTrendChartPr
         const maxExpBucket = [...parsedSeries].sort((a, b) => b.expense - a.expense)[0];
         if (maxExpBucket && maxExpBucket.expense > 0) {
           return {
-            icon: '⚡',
+            icon: 'zap' as InsightIconKey,
             badge: 'Mayor salida',
             detail: `${maxExpBucket.formattedDate}: ${formatCurrencyAmount(maxExpBucket.expense, currency)}`,
             color: COLOR_EXPENSE,
@@ -954,7 +993,7 @@ export const CashflowTrendChart = forwardRef<SVGSVGElement, CashflowTrendChartPr
           };
         }
         return {
-          icon: '⚠️',
+          icon: 'alert' as InsightIconKey,
           badge: 'Déficit neto',
           detail: formatCurrencyAmount(netTotal, currency),
           color: COLOR_EXPENSE,
@@ -963,7 +1002,7 @@ export const CashflowTrendChart = forwardRef<SVGSVGElement, CashflowTrendChartPr
         };
       }
       return {
-        icon: '⚖️',
+        icon: 'scale' as InsightIconKey,
         badge: 'Flujo balanceado',
         detail: 'Ingresos = Gastos',
         color: 'var(--text-secondary, #6B7280)',
@@ -1026,7 +1065,9 @@ export const CashflowTrendChart = forwardRef<SVGSVGElement, CashflowTrendChartPr
                     color: trendInsight.color,
                   }}
                 >
-                  <span>{trendInsight.icon}</span>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', flexShrink: 0 }}>
+                    {renderInsightIcon(trendInsight.icon)}
+                  </span>
                   <span style={{ fontWeight: 700 }}>Insight Clave:</span>
                   <span>{trendInsight.badge}</span>
                   <span style={{ fontVariantNumeric: 'tabular-nums', fontWeight: 700 }}>({trendInsight.detail})</span>
@@ -1499,7 +1540,7 @@ export const PeriodComparisonBarChart = forwardRef<SVGSVGElement, PeriodComparis
 
       if (catIncreases.length > 0 && catIncreases[0].deltaPct > 0) {
         return {
-          icon: '🔥',
+          icon: 'flame' as InsightIconKey,
           title: 'Insight Clave',
           label: `Mayor incremento: ${catIncreases[0].label}`,
           delta: catIncreases[0].text,
@@ -1513,7 +1554,7 @@ export const PeriodComparisonBarChart = forwardRef<SVGSVGElement, PeriodComparis
       const expDelta = getDeltaInfo(comparisonData.kpis[1].valA, comparisonData.kpis[1].valB, 'expense');
       if (expDelta.deltaPct < 0) {
         return {
-          icon: '🌱',
+          icon: 'trending-down' as InsightIconKey,
           title: 'Insight Clave',
           label: 'Gasto global reducido vs Periodo A',
           delta: expDelta.text,
@@ -1526,7 +1567,7 @@ export const PeriodComparisonBarChart = forwardRef<SVGSVGElement, PeriodComparis
       // Net balance check
       if (comparisonData.kpis[2].valB >= 0) {
         return {
-          icon: '✨',
+          icon: 'sparkles' as InsightIconKey,
           title: 'Insight Clave',
           label: 'Balance neto positivo en Periodo B',
           delta: formatCurrencyAmount(comparisonData.kpis[2].valB, currency),
@@ -1538,7 +1579,7 @@ export const PeriodComparisonBarChart = forwardRef<SVGSVGElement, PeriodComparis
 
       const netDelta = getDeltaInfo(comparisonData.kpis[2].valA, comparisonData.kpis[2].valB, 'net');
       return {
-        icon: '📊',
+        icon: 'bar-chart' as InsightIconKey,
         title: 'Insight Clave',
         label: 'Variación neta en balance general',
         delta: netDelta.text,
@@ -1580,7 +1621,9 @@ export const PeriodComparisonBarChart = forwardRef<SVGSVGElement, PeriodComparis
                     color: comparisonInsight.color,
                   }}
                 >
-                  <span>{comparisonInsight.icon}</span>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', flexShrink: 0 }}>
+                    {renderInsightIcon(comparisonInsight.icon)}
+                  </span>
                   <span style={{ fontWeight: 700 }}>{comparisonInsight.title}:</span>
                   <span>{comparisonInsight.label}</span>
                   <span style={{ fontVariantNumeric: 'tabular-nums', fontWeight: 700 }}>({comparisonInsight.delta})</span>

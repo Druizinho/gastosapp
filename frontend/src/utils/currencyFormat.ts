@@ -1,5 +1,86 @@
 import type { CurrencyType, MainCurrencyPreference, ExchangeRates } from '../types';
 
+export function parseLocalizedNumber(
+  value: string | number | null | undefined,
+  options?: { allowSingleCommaThousands?: boolean }
+): number {
+  if (typeof value === 'number') {
+    return Number.isFinite(value) ? value : NaN;
+  }
+  if (value == null) {
+    return NaN;
+  }
+
+  const cleaned = String(value).trim().replace(/\s+/g, '');
+  if (!cleaned) {
+    return NaN;
+  }
+
+  const hasDot = cleaned.includes('.');
+  const hasComma = cleaned.includes(',');
+  let normalized = cleaned;
+
+  if (hasDot && hasComma) {
+    const lastDot = cleaned.lastIndexOf('.');
+    const lastComma = cleaned.lastIndexOf(',');
+    if (lastComma > lastDot) {
+      if (cleaned.indexOf(',') !== lastComma) {
+        return NaN;
+      }
+      const intPart = cleaned.slice(0, lastComma);
+      const fracPart = cleaned.slice(lastComma + 1);
+      if (!/^-?[1-9]\d{0,2}(\.\d{3})+$/.test(intPart)) {
+        return NaN;
+      }
+      normalized = `${intPart.replace(/\./g, '')}.${fracPart}`;
+    } else {
+      if (cleaned.indexOf('.') !== lastDot) {
+        return NaN;
+      }
+      const intPart = cleaned.slice(0, lastDot);
+      const fracPart = cleaned.slice(lastDot + 1);
+      if (!/^-?[1-9]\d{0,2}(,\d{3})+$/.test(intPart)) {
+        return NaN;
+      }
+      normalized = `${intPart.replace(/,/g, '')}.${fracPart}`;
+    }
+  } else if (hasComma) {
+    const firstComma = cleaned.indexOf(',');
+    const lastComma = cleaned.lastIndexOf(',');
+    if (firstComma !== lastComma) {
+      if (!/^-?[1-9]\d{0,2}(,\d{3})+$/.test(cleaned)) {
+        return NaN;
+      }
+      normalized = cleaned.replace(/,/g, '');
+    } else if (
+      options?.allowSingleCommaThousands !== false &&
+      /^-?[1-9]\d{0,2},\d{3}$/.test(cleaned)
+    ) {
+      normalized = cleaned.replace(',', '');
+    } else {
+      normalized = cleaned.replace(',', '.');
+    }
+  } else if (hasDot) {
+    const firstDot = cleaned.indexOf('.');
+    const lastDot = cleaned.lastIndexOf('.');
+    if (firstDot !== lastDot) {
+      if (!/^-?[1-9]\d{0,2}(\.\d{3})+$/.test(cleaned)) {
+        return NaN;
+      }
+      normalized = cleaned.replace(/\./g, '');
+    } else {
+      normalized = cleaned;
+    }
+  }
+
+  if (!/^-?(\d+(\.\d+)?|\.\d+)$/.test(normalized)) {
+    return NaN;
+  }
+
+  const parsed = Number(normalized);
+  return Number.isFinite(parsed) ? parsed : NaN;
+}
+
 export function toNumeric(val: unknown): number {
   if (val == null) return 0;
   if (typeof val === 'number') return isNaN(val) ? 0 : val;
@@ -79,9 +160,9 @@ export function convertItemAmountToMainCurrency(
     (item?.amount_usdt != null && Number(item.amount_usdt) > 0)
   );
 
-  const effUsd = hasSnapshot ? itemUsdRate : rUsd;
-  const effEur = hasSnapshot ? itemEurRate : rEur;
-  const effUsdt = hasSnapshot ? itemUsdtRate : rUsdt;
+  const effUsd = itemUsdRate > 0 ? itemUsdRate : rUsd;
+  const effEur = itemEurRate > 0 ? itemEurRate : rEur;
+  const effUsdt = itemUsdtRate > 0 ? itemUsdtRate : rUsdt;
 
   // If item is already in matching currency
   if (isSameCurrency(cur, mainCurrency)) {
@@ -184,59 +265,50 @@ export function convertItemAmountToMainCurrency(
 
   // 3. Target: EUR
   if (mainCurrency === 'EUR') {
-    if (item.amount_eur != null && !isNaN(Number(item.amount_eur)) && Number(item.amount_eur) > 0) {
-      return Number(item.amount_eur);
+    const storedEur = toNumeric(item.amount_eur);
+    if (storedEur > 0) {
+      return storedEur;
     }
     if (cur === 'EUR' || cur === 'EUR_BCV') {
       return amount;
     }
-    if (hasSnapshot) {
-      const bsAmt = toNumeric(item.amount_bs);
-      if (bsAmt > 0 && itemEurRate > 0) return bsAmt / itemEurRate;
-      if (item.amount_usd != null && Number(item.amount_usd) > 0) return Number(item.amount_usd);
-      if (bsAmt > 0 && itemUsdRate > 0) return bsAmt / itemUsdRate;
-      return amount;
+    const storedBs = toNumeric(item.amount_bs);
+    const bsAmt = storedBs > 0 ? storedBs : convertItemAmountToMainCurrency(item, 'BS', rates);
+    if (bsAmt > 0 && itemEurRate > 0) {
+      return bsAmt / itemEurRate;
     }
-    // Calculate BS amount first
-    const bsAmount = item.amount_bs != null && !isNaN(Number(item.amount_bs))
-      ? Number(item.amount_bs)
-      : convertItemAmountToMainCurrency(item, 'BS', rates);
-    if (rates?.eur_bs && Number(rates.eur_bs) > 0) {
-      return bsAmount / Number(rates.eur_bs);
+    const storedUsd = toNumeric(item.amount_usd);
+    if (storedUsd > 0) {
+      return storedUsd;
     }
-    // Fallback: convert through USD
-    if (rates?.usd_bs && Number(rates.usd_bs) > 0) {
-      return bsAmount / Number(rates.usd_bs);
+    if (bsAmt > 0 && itemUsdRate > 0) {
+      return bsAmt / itemUsdRate;
     }
-    return amount;
+    return rEur > 0 ? bsAmt / rEur : 0;
   }
 
   // 4. Target: USDT
   if (mainCurrency === 'USDT') {
-    if (item.amount_usdt != null && !isNaN(Number(item.amount_usdt)) && Number(item.amount_usdt) > 0) {
-      return Number(item.amount_usdt);
+    const storedUsdt = toNumeric(item.amount_usdt);
+    if (storedUsdt > 0) {
+      return storedUsdt;
     }
     if (cur === 'USDT') {
       return amount;
     }
-    if (hasSnapshot) {
-      const bsAmt = toNumeric(item.amount_bs);
-      if (bsAmt > 0 && itemUsdtRate > 0) return bsAmt / itemUsdtRate;
-      if (item.amount_usd != null && Number(item.amount_usd) > 0) return Number(item.amount_usd);
-      if (bsAmt > 0 && itemUsdRate > 0) return bsAmt / itemUsdRate;
-      return amount;
+    const storedBs = toNumeric(item.amount_bs);
+    const bsAmt = storedBs > 0 ? storedBs : convertItemAmountToMainCurrency(item, 'BS', rates);
+    if (bsAmt > 0 && itemUsdtRate > 0) {
+      return bsAmt / itemUsdtRate;
     }
-    // Calculate BS amount first
-    const bsAmount = item.amount_bs != null && !isNaN(Number(item.amount_bs))
-      ? Number(item.amount_bs)
-      : convertItemAmountToMainCurrency(item, 'BS', rates);
-    if (rates?.usdt_bs && Number(rates.usdt_bs) > 0) {
-      return bsAmount / Number(rates.usdt_bs);
+    const storedUsd = toNumeric(item.amount_usd);
+    if (storedUsd > 0) {
+      return storedUsd;
     }
-    if (rates?.usd_bs && Number(rates.usd_bs) > 0) {
-      return bsAmount / Number(rates.usd_bs);
+    if (bsAmt > 0 && itemUsdRate > 0) {
+      return bsAmt / itemUsdRate;
     }
-    return amount;
+    return rUsdt > 0 ? bsAmt / rUsdt : 0;
   }
 
   return amount;
@@ -320,13 +392,19 @@ export function formatListCardAmounts(
     }
   } else {
     if (mainCurrency === 'BS') {
-      const amountUsd = item.amount_usd != null && !isNaN(Number(item.amount_usd))
+      const storedUsd = item.amount_usd != null && item.amount_usd !== '' && !isNaN(Number(item.amount_usd))
         ? Number(item.amount_usd)
+        : null;
+      const amountUsd = storedUsd != null && (storedUsd > 0 || toNumeric(item.amount) === 0)
+        ? storedUsd
         : convertItemAmountToMainCurrency(item, 'USD', rates);
       secondaryAmount = `$ ${amountUsd.toFixed(2)} BCV`;
     } else {
-      const amountBs = item.amount_bs != null && !isNaN(Number(item.amount_bs))
+      const storedBs = item.amount_bs != null && item.amount_bs !== '' && !isNaN(Number(item.amount_bs))
         ? Number(item.amount_bs)
+        : null;
+      const amountBs = storedBs != null && (storedBs > 0 || toNumeric(item.amount) === 0)
+        ? storedBs
         : convertItemAmountToMainCurrency(item, 'BS', rates);
       secondaryAmount = `Bs. ${amountBs.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
     }
@@ -482,15 +560,15 @@ export function getHistoricalRateDisplay(
 
 export function formatAmountForInput(value: number | string | null | undefined): string {
   if (value == null || value === '') return '';
-  const num = typeof value === 'number' ? value : parseFloat(String(value).replace(',', '.'));
+  const num = parseLocalizedNumber(value);
   if (isNaN(num) || num === 0) return '';
-  const rounded = Math.round((num + Number.EPSILON) * 100) / 100;
+  const rounded = Math.round((num + Number.EPSILON) * 10000) / 10000;
   return rounded.toString();
 }
 
 export function formatRateForInput(value: number | string | null | undefined): string {
   if (value == null || value === '') return '';
-  const num = typeof value === 'number' ? value : parseFloat(String(value).replace(',', '.'));
+  const num = parseLocalizedNumber(value, { allowSingleCommaThousands: false });
   if (isNaN(num) || num === 0) return '';
   const rounded = Math.round((num + Number.EPSILON) * 10000) / 10000;
   return rounded.toString();

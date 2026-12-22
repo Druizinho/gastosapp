@@ -10,6 +10,7 @@ except Exception:
 from cachetools import TTLCache
 import asyncio
 import logging
+import time
 import csv
 import io
 from datetime import datetime, timezone, date, timedelta
@@ -31,6 +32,18 @@ _last_valid_rates = {
     "usdt_bs": None
 }
 _rates_lock = asyncio.Lock()
+_PARTIAL_REFRESH_COOLDOWN_SECONDS = 60.0
+_last_partial_refresh_at: float = 0.0
+_bg_refresh_task: Optional[asyncio.Task] = None
+
+
+def _is_positive_rate(val: Any) -> bool:
+    if val is None or str(val) == "None":
+        return False
+    try:
+        return Decimal(str(val)) > 0
+    except Exception:
+        return False
 
 
 def get_caracas_today() -> date:
@@ -194,28 +207,70 @@ async def get_binance_rate():
     return None
 
 
-async def _refresh_rates_locked():
-    global _last_valid_rates
+async def _refresh_rates_locked(db: Optional[AsyncSession] = None):
+    global _last_valid_rates, _last_partial_refresh_at
     async with _rates_lock:
         if 'rates' in rates_cache:
             return rates_cache['rates'].copy()
 
         bcv_res, usdt_bs = await asyncio.gather(get_bcv_rates(), get_binance_rate())
         usd_bcv, eur_bcv = bcv_res if bcv_res else (None, None)
-        
+
+        for key, val in (
+            ("usd_bs", usd_bcv),
+            ("eur_bs", eur_bcv),
+            ("usdt_bs", usdt_bs),
+        ):
+            if _is_positive_rate(val):
+                _last_valid_rates[key] = val
+
         rates = {
-            "usd_bs": usd_bcv or _last_valid_rates.get("usd_bs"),
-            "eur_bs": eur_bcv or _last_valid_rates.get("eur_bs"),
-            "usdt_bs": usdt_bs or _last_valid_rates.get("usdt_bs")
+            "usd_bs": usd_bcv if _is_positive_rate(usd_bcv) else _last_valid_rates.get("usd_bs"),
+            "eur_bs": eur_bcv if _is_positive_rate(eur_bcv) else _last_valid_rates.get("eur_bs"),
+            "usdt_bs": usdt_bs if _is_positive_rate(usdt_bs) else _last_valid_rates.get("usdt_bs"),
         }
-        
-        # Solo cachear por 30m si obtuvimos al menos una tasa válida
-        if usd_bcv or usdt_bs:
-            rates_cache['rates'] = rates
-            _last_valid_rates = rates.copy()
-        elif _last_valid_rates.get("usd_bs") is not None:
-            rates = _last_valid_rates.copy()
-            
+
+        if not _is_positive_rate(rates.get("usd_bs")):
+            try:
+                from app import models
+                async with _get_db_session(db) as session:
+                    stmt = (
+                        select(models.DailyRate)
+                        .where(models.DailyRate.usd_bs > 0)
+                        .order_by(models.DailyRate.fecha.desc())
+                        .limit(1)
+                    )
+                    res = await session.execute(stmt)
+                    row = res.scalars().first()
+                    if row is not None and _is_positive_rate(getattr(row, "usd_bs", None)):
+                        rates["usd_bs"] = Decimal(str(row.usd_bs))
+                        if not _is_positive_rate(_last_valid_rates.get("usd_bs")):
+                            _last_valid_rates["usd_bs"] = rates["usd_bs"]
+                        if not _is_positive_rate(rates.get("eur_bs")) and _is_positive_rate(getattr(row, "eur_bs", None)):
+                            rates["eur_bs"] = Decimal(str(row.eur_bs))
+                            if not _is_positive_rate(_last_valid_rates.get("eur_bs")):
+                                _last_valid_rates["eur_bs"] = rates["eur_bs"]
+                        if not _is_positive_rate(rates.get("usdt_bs")) and _is_positive_rate(getattr(row, "usdt_bs", None)):
+                            rates["usdt_bs"] = Decimal(str(row.usdt_bs))
+                            if not _is_positive_rate(_last_valid_rates.get("usdt_bs")):
+                                _last_valid_rates["usdt_bs"] = rates["usdt_bs"]
+            except Exception as e:
+                logging.getLogger(__name__).warning(
+                    "Fallback DailyRate query in _refresh_rates_locked failed: %s", e
+                )
+
+        # Solo cachear por 30m si ambas tasas en vivo (BCV USD y USDT) fueron validas
+        if (
+            _is_positive_rate(usd_bcv)
+            and _is_positive_rate(usdt_bs)
+            and rates.get("usd_bs") is not None
+            and rates.get("usdt_bs") is not None
+        ):
+            rates_cache['rates'] = rates.copy()
+            _last_partial_refresh_at = 0.0
+        else:
+            _last_partial_refresh_at = time.monotonic()
+
         return rates
 
 
@@ -230,16 +285,27 @@ async def get_all_rates():
     return await _refresh_rates_locked()
 
 
-def _trigger_background_rates_update():
+def _trigger_background_rates_update(db: Optional[AsyncSession] = None):
+    global _bg_refresh_task
+    if _rates_lock.locked():
+        return
+    if (
+        _bg_refresh_task is not None
+        and not _bg_refresh_task.done()
+        and not _bg_refresh_task.get_loop().is_closed()
+    ):
+        return
+    if _last_partial_refresh_at and (time.monotonic() - _last_partial_refresh_at) < _PARTIAL_REFRESH_COOLDOWN_SECONDS:
+        return
     try:
         loop = asyncio.get_running_loop()
         if loop and loop.is_running():
             async def _bg_task():
                 try:
-                    await _refresh_rates_locked()
+                    await _refresh_rates_locked(db=db)
                 except Exception as e:
                     logging.getLogger(__name__).warning("Background rates fetch failed: %s", e)
-            loop.create_task(_bg_task())
+            _bg_refresh_task = loop.create_task(_bg_task())
     except (RuntimeError, Exception):
         pass
 
@@ -725,11 +791,129 @@ async def get_rates_for_date(target_date: Optional[date] = None, db: Optional[As
     }
 
 
+async def ensure_rates_for_write(
+    rates: dict,
+    currency: str,
+    manual_rate: Optional[Decimal] = None,
+    target_date: Optional[date] = None,
+    db: Optional[AsyncSession] = None,
+) -> dict:
+    curr_val = currency.value if hasattr(currency, "value") else (currency or "")
+    curr_upper = str(curr_val).upper()
+    if curr_upper not in ("BS", "VES", "USD", "USD_BCV"):
+        return rates
+
+    if manual_rate is not None:
+        try:
+            if Decimal(str(manual_rate)) > 0:
+                return rates
+        except Exception:
+            pass
+
+    def _get_positive_usd(r: Optional[dict]) -> Optional[Decimal]:
+        if not r:
+            return None
+        raw = r.get("usd_bs") if _is_positive_rate(r.get("usd_bs")) else r.get("usd_bcv")
+        return Decimal(str(raw)) if _is_positive_rate(raw) else None
+
+    if _get_positive_usd(rates) is not None:
+        return rates
+
+    merged = dict(rates) if rates else {}
+
+    def _merge_missing(src_usd: Any, src_eur: Any, src_usdt: Any) -> None:
+        if not _is_positive_rate(merged.get("usd_bs")) and _is_positive_rate(src_usd):
+            dec_usd = Decimal(str(src_usd))
+            merged["usd_bs"] = dec_usd
+            if "usd_bcv" in merged and not _is_positive_rate(merged.get("usd_bcv")):
+                merged["usd_bcv"] = dec_usd
+        if not _is_positive_rate(merged.get("eur_bs")) and _is_positive_rate(src_eur):
+            dec_eur = Decimal(str(src_eur))
+            merged["eur_bs"] = dec_eur
+            if "eur_bcv" in merged and not _is_positive_rate(merged.get("eur_bcv")):
+                merged["eur_bcv"] = dec_eur
+        if not _is_positive_rate(merged.get("usdt_bs")) and _is_positive_rate(src_usdt):
+            dec_usdt = Decimal(str(src_usdt))
+            merged["usdt_bs"] = dec_usdt
+            if "usdt_binance" in merged and not _is_positive_rate(merged.get("usdt_binance")):
+                merged["usdt_binance"] = dec_usdt
+
+    effective_date = target_date or vet_today()
+    row = None
+    try:
+        from app import models
+        async with _get_db_session(db) as session:
+            stmt_prior = (
+                select(models.DailyRate)
+                .where(
+                    models.DailyRate.fecha <= effective_date,
+                    models.DailyRate.usd_bs > 0,
+                )
+                .order_by(models.DailyRate.fecha.desc())
+                .limit(1)
+            )
+            res = await session.execute(stmt_prior)
+            row = res.scalars().first()
+
+            if row is None or not _is_positive_rate(getattr(row, "usd_bs", None)):
+                stmt_earliest = (
+                    select(models.DailyRate)
+                    .where(models.DailyRate.usd_bs > 0)
+                    .order_by(models.DailyRate.fecha.asc())
+                    .limit(1)
+                )
+                res_earliest = await session.execute(stmt_earliest)
+                row = res_earliest.scalars().first()
+    except Exception as e:
+        logging.getLogger(__name__).warning(
+            "Error querying DailyRate in ensure_rates_for_write for %s: %s",
+            effective_date,
+            e,
+        )
+        row = None
+
+    if row is not None and _is_positive_rate(getattr(row, "usd_bs", None)):
+        _merge_missing(
+            getattr(row, "usd_bs", None),
+            getattr(row, "eur_bs", None),
+            getattr(row, "usdt_bs", None),
+        )
+
+    if _get_positive_usd(merged) is None and _is_positive_rate(_last_valid_rates.get("usd_bs")):
+        _merge_missing(
+            _last_valid_rates.get("usd_bs"),
+            _last_valid_rates.get("eur_bs"),
+            _last_valid_rates.get("usdt_bs"),
+        )
+
+    if _get_positive_usd(merged) is None:
+        try:
+            live = await get_all_rates()
+            if isinstance(live, dict):
+                live_usd = live.get("usd_bs") if _is_positive_rate(live.get("usd_bs")) else live.get("usd_bcv")
+                live_eur = live.get("eur_bs") if _is_positive_rate(live.get("eur_bs")) else live.get("eur_bcv")
+                live_usdt = live.get("usdt_bs") if _is_positive_rate(live.get("usdt_bs")) else live.get("usdt_binance")
+                _merge_missing(live_usd, live_eur, live_usdt)
+        except Exception as e:
+            logging.getLogger(__name__).warning(
+                "Error fetching live rates in ensure_rates_for_write: %s", e
+            )
+
+    if _get_positive_usd(merged) is None:
+        raise HTTPException(
+            status_code=422,
+            detail="No hay tasa BCV disponible para esta fecha. Ingresa una tasa manual.",
+        )
+
+    return merged
+
+
 async def resolve_rates_for_update(
     existing_record: Any,
     target_date: Optional[date] = None,
     existing_date: Optional[date] = None,
-    db: Optional[AsyncSession] = None
+    db: Optional[AsyncSession] = None,
+    target_currency: Optional[str] = None,
 ) -> dict:
     date_changed = (target_date is not None and existing_date is not None and target_date != existing_date)
     if not date_changed and existing_record is not None:
@@ -751,13 +935,28 @@ async def resolve_rates_for_update(
                     r_usd = true_usd_bs
 
         if has_usd or has_eur or has_usdt:
-            return {
+            snapshot = {
                 "usd_bs": Decimal(str(r_usd)) if has_usd else None,
                 "eur_bs": Decimal(str(r_eur)) if has_eur else None,
                 "usdt_bs": Decimal(str(r_usdt)) if has_usdt else None,
                 "rate_date": existing_date or target_date,
                 "is_historical": True,
             }
+            if target_currency is not None:
+                curr_val = target_currency.value if hasattr(target_currency, "value") else target_currency
+                curr_upper = str(curr_val).upper() if curr_val else ""
+                needs_backfill = (
+                    (curr_upper in ("BS", "VES", "USD", "USD_BCV", "USD_CASH") and not has_usd)
+                    or (curr_upper == "EUR_BCV" and (not has_eur or not has_usd))
+                    or (curr_upper == "USDT" and (not has_usdt or not has_usd))
+                )
+                if needs_backfill:
+                    fallback = await get_rates_for_date(target_date or existing_date, db=db)
+                    if isinstance(fallback, dict):
+                        for key in ("usd_bs", "eur_bs", "usdt_bs"):
+                            if snapshot[key] is None and _is_positive_rate(fallback.get(key)):
+                                snapshot[key] = Decimal(str(fallback[key]))
+            return snapshot
     return await get_rates_for_date(target_date or existing_date, db=db)
 
 

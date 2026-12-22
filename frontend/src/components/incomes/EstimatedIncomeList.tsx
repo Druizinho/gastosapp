@@ -220,13 +220,13 @@ const EstimatedIncomeList: React.FC<EstimatedIncomeListProps> = ({ onBack }) => 
       );
     });
 
-    // 2. Esperado: sum of expected_amount of active estimatedIncomes for the month
+    // 2. Esperado & Pendiente: sum per active estimatedIncome for the current month
     let expSum = 0;
-    let templateCollectedSum = 0;
+    let pendingSum = 0;
 
     estimatedIncomes.forEach((income) => {
       if (income.is_active) {
-        expSum += convertItemAmountToMainCurrency(
+        const tplExp = convertItemAmountToMainCurrency(
           {
             amount: Number(income.expected_amount),
             currency: income.currency,
@@ -234,10 +234,14 @@ const EstimatedIncomeList: React.FC<EstimatedIncomeListProps> = ({ onBack }) => 
           displayCurrency,
           rates
         );
+        expSum += tplExp;
 
-        if (income.checks && income.checks.length > 0) {
-          const check = income.checks[0];
-          templateCollectedSum += convertItemAmountToMainCurrency(
+        const matchingChecks = (income.checks || []).filter(
+          (c) => c.month_year === currentMonthYear
+        );
+        let tplCollected = 0;
+        matchingChecks.forEach((check) => {
+          tplCollected += convertItemAmountToMainCurrency(
             {
               amount: Number(check.real_amount),
               currency: check.currency,
@@ -252,16 +256,18 @@ const EstimatedIncomeList: React.FC<EstimatedIncomeListProps> = ({ onBack }) => 
             displayCurrency,
             rates
           );
-        }
+        });
+
+        pendingSum += Math.max(tplExp - tplCollected, 0);
       }
     });
 
     return {
       expected: expSum,
       received: recSum,
-      pending: Math.max(expSum - templateCollectedSum, 0),
+      pending: pendingSum,
     };
-  }, [realIncomes, estimatedIncomes, displayCurrency, rates]);
+  }, [realIncomes, estimatedIncomes, displayCurrency, rates, currentMonthYear]);
 
   const cycleCurrency = () => {
     const currencies: MainCurrencyPreference[] = ['USD', 'BS', 'EUR', 'USDT'];
@@ -967,7 +973,7 @@ const EstimatedIncomeList: React.FC<EstimatedIncomeListProps> = ({ onBack }) => 
               toast.success(wasEditing ? 'Ingreso actualizado' : 'Ingreso registrado');
             } catch (err) {
               console.error('Error saving income movement:', err);
-              toast.error('No se pudo guardar el ingreso');
+              throw err;
             }
           }}
           onCancel={() => {

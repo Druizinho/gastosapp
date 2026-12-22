@@ -752,7 +752,9 @@ const FixedExpenses: React.FC = () => {
                 border: '1px solid rgba(16, 185, 129, 0.15)',
               }}
             >
-              <div style={{ fontSize: '2rem', marginBottom: '0.5rem' }}>🎉</div>
+              <div style={{ marginBottom: '0.5rem', display: 'flex', justifyContent: 'center' }}>
+                <CheckCircle2 size={32} color="var(--income-color)" />
+              </div>
               <div style={{ fontSize: '0.95rem', fontWeight: 600, color: 'var(--income-color)' }}>
                 ¡Todos los gastos fijos pagados!
               </div>

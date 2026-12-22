@@ -52,21 +52,21 @@ async def _self_ping_loop():
         base_url = f"http://localhost:{port}"  # En desarrollo local
     
     health_url = f"{base_url}/health"
-    print(f"🏓 Self-ping activado: {health_url} cada {SELF_PING_INTERVAL}s")
+    print(f"[INFO] Self-ping activado: {health_url} cada {SELF_PING_INTERVAL}s")
     
     async with httpx.AsyncClient(timeout=30) as client:
         while True:
             try:
                 now = vet_now()
                 if not is_self_ping_allowed(now):
-                    print(f"💤 Self-ping en reposo nocturno ({now.strftime('%H:%M:%S')} VET). No se realiza ping.")
+                    print(f"[INFO] Self-ping en reposo nocturno ({now.strftime('%H:%M:%S')} VET). No se realiza ping.")
                     await asyncio.sleep(SELF_PING_INTERVAL)
                     continue
 
                 response = await client.get(health_url)
-                print(f"🏓 Self-ping OK ({response.status_code}) a las {now.strftime('%H:%M:%S')} VET")
+                print(f"[INFO] Self-ping OK ({response.status_code}) a las {now.strftime('%H:%M:%S')} VET")
             except Exception as e:
-                print(f"⚠️ Self-ping falló: {e}")
+                print(f"[WARN] Self-ping falló: {e}")
             await asyncio.sleep(SELF_PING_INTERVAL)
 
 async def ensure_notifications_schema():
@@ -95,17 +95,17 @@ async def _init_daily_rates_bg():
         if hasattr(bcv_service, "save_today_rates_to_db"):
             await bcv_service.save_today_rates_to_db()
     except Exception as e:
-        print(f"⚠️ Error guardando tasas del día en inicialización: {e}")
+        print(f"[WARN] Error guardando tasas del día en inicialización: {e}")
 
     try:
         async with AsyncSessionLocal() as db:
             result = await db.execute(select(func.count()).select_from(models.DailyRate))
             count = result.scalar() or 0
             if count < 100 and hasattr(bcv_service, "seed_historical_rates"):
-                print(f"🌱 daily_rates tiene {count} registros (< 100). Ejecutando seed histórico...")
+                print(f"[INFO] daily_rates tiene {count} registros (< 100). Ejecutando seed histórico...")
                 await bcv_service.seed_historical_rates()
     except Exception as e:
-        print(f"⚠️ Error en verificación o seed histórico de tasas: {e}")
+        print(f"[WARN] Error en verificación o seed histórico de tasas: {e}")
 
 
 async def _notification_scheduler_loop():
@@ -130,9 +130,9 @@ async def _notification_scheduler_loop():
                     if hasattr(bcv_service, "save_today_rates_to_db"):
                         await bcv_service.save_today_rates_to_db()
                     last_rates_save_key = (today_str, now.hour)
-                    print(f"💵 Tasas diarias sincronizadas en scheduler a las {now.strftime('%H:%M:%S')} VET")
+                    print(f"[INFO] Tasas diarias sincronizadas en scheduler a las {now.strftime('%H:%M:%S')} VET")
                 except Exception as e:
-                    print(f"⚠️ Error sincronizando tasas diarias en scheduler: {e}")
+                    print(f"[WARN] Error sincronizando tasas diarias en scheduler: {e}")
 
             # Ventana matutina: 9:00 AM a 11:59 AM VET
             if 9 <= now.hour < 12 and last_morning_date != today:
@@ -140,9 +140,9 @@ async def _notification_scheduler_loop():
                     async with AsyncSessionLocal() as db:
                         await execute_scheduled_notifications(db, "morning", now_vet=now)
                     last_morning_date = today
-                    print(f"⏰ Resumen matutino ejecutado exitosamente a las {now.strftime('%H:%M:%S')} VET")
+                    print(f"[INFO] Resumen matutino ejecutado exitosamente a las {now.strftime('%H:%M:%S')} VET")
                 except Exception as e:
-                    print(f"⚠️ Error en scheduler matutino: {e}")
+                    print(f"[WARN] Error en scheduler matutino: {e}")
 
             # Ventana vespertina: 7:00 PM (19:00) a 9:59 PM (21:59) VET
             if 19 <= now.hour < 22 and last_evening_date != today:
@@ -150,12 +150,12 @@ async def _notification_scheduler_loop():
                     async with AsyncSessionLocal() as db:
                         await execute_scheduled_notifications(db, "evening", now_vet=now)
                     last_evening_date = today
-                    print(f"🌙 Resumen vespertino ejecutado exitosamente a las {now.strftime('%H:%M:%S')} VET")
+                    print(f"[INFO] Resumen vespertino ejecutado exitosamente a las {now.strftime('%H:%M:%S')} VET")
                 except Exception as e:
-                    print(f"⚠️ Error en scheduler vespertino: {e}")
+                    print(f"[WARN] Error en scheduler vespertino: {e}")
 
         except Exception as e:
-            print(f"⚠️ Error en bucle del scheduler de notificaciones: {e}")
+            print(f"[WARN] Error en bucle del scheduler de notificaciones: {e}")
 
         await asyncio.sleep(60)
 
@@ -186,11 +186,11 @@ async def lifespan(app: FastAPI):
     
     # Lanzar el self-ping como tarea de fondo
     ping_task = asyncio.create_task(_self_ping_loop())
-    print("✅ Tarea de self-ping lanzada en segundo plano.")
+    print("[INFO] Tarea de self-ping lanzada en segundo plano.")
 
     # Lanzar el scheduler de notificaciones como tarea de fondo
     scheduler_task = asyncio.create_task(_notification_scheduler_loop())
-    print("✅ Tarea de scheduler de notificaciones lanzada en segundo plano.")
+    print("[INFO] Tarea de scheduler de notificaciones lanzada en segundo plano.")
 
     # Asegurar tablas base si no existen
     try:
@@ -206,7 +206,7 @@ async def lifespan(app: FastAPI):
         print(f"Aviso priming tasas desde BD: {e}")
 
     rates_init_task = asyncio.create_task(_init_daily_rates_bg())
-    print("✅ Tarea de inicialización de tasas diarias lanzada en segundo plano.")
+    print("[INFO] Tarea de inicialización de tasas diarias lanzada en segundo plano.")
 
     # Asegurar migración de esquema para notificaciones
     try:
@@ -237,15 +237,15 @@ async def lifespan(app: FastAPI):
     try:
         await ping_task
     except asyncio.CancelledError:
-        print("🛑 Self-ping detenido.")
+        print("[INFO] Self-ping detenido.")
     try:
         await scheduler_task
     except asyncio.CancelledError:
-        print("🛑 Scheduler de notificaciones detenido.")
+        print("[INFO] Scheduler de notificaciones detenido.")
     try:
         await rates_init_task
     except asyncio.CancelledError:
-        print("🛑 Inicialización de tasas diarias detenida.")
+        print("[INFO] Inicialización de tasas diarias detenida.")
     await engine.dispose()
 
 app = FastAPI(title="GastosApp API", lifespan=lifespan)
@@ -294,7 +294,7 @@ def health_check():
     return {
         "status": "alive",
         "timestamp": now.isoformat(),
-        "message": "Server is running 🟢"
+        "message": "Server is running"
     }
 
 if __name__ == "__main__":

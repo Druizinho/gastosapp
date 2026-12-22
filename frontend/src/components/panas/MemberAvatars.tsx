@@ -34,8 +34,8 @@ export const MemberAvatars: React.FC<MemberAvatarsProps> = ({
   const tooltipText = members
     .map(m => {
       let roleLabel = 'Miembro';
-      if (m.is_owner) roleLabel = 'Creador 👑';
-      else if (m.role === 'admin') roleLabel = 'Admin 🛡️';
+      if (m.is_owner) roleLabel = 'Creador';
+      else if (m.role === 'admin') roleLabel = 'Admin';
       return `${m.name} (${roleLabel})`;
     })
     .join('\n');

@@ -45,7 +45,7 @@ export const enablePushNotifications = async (userId?: string): Promise<boolean>
 
   const permission = await Notification.requestPermission();
   if (permission === 'denied') {
-    throw new PermissionDeniedError('Has bloqueado las notificaciones. Toca el ícono del candado 🔒 en la barra de Chrome, ve a Permisos, y cambia Notificaciones a Permitir.');
+    throw new PermissionDeniedError('Has bloqueado las notificaciones. Toca el ícono del candado en la barra de Chrome, ve a Permisos, y cambia Notificaciones a Permitir.');
   } else if (permission !== 'granted') {
     throw new Error('Permiso de notificaciones no concedido.');
   }

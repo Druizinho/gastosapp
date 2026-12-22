@@ -4,7 +4,7 @@ import { DashboardSkeleton } from '../ui/Skeleton';
 
 const MESSAGES = [
   "Conectando con la base de datos...",
-  "El servidor estaba descansando, despertándolo... ☕",
+  "El servidor estaba descansando, despertándolo...",
   "Organizando tus finanzas...",
   "Calculando tus gastos...",
   "Casi listos..."

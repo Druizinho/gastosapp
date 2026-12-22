@@ -15,7 +15,9 @@ import {
   Share2,
   Mail,
   Check,
+  X,
   ChevronDown,
+  ChevronUp,
   SlidersHorizontal,
   AlertTriangle,
   Loader2,
@@ -39,6 +41,7 @@ import type {
 import { useToast } from '../ui/Toast';
 import { useAuth } from '../../context/AuthContext';
 import { SegmentedTabs } from '../ui/SegmentedTabs';
+import { MonthPicker } from '../ui/MonthPicker';
 import { Skeleton } from '../ui/Skeleton';
 import { TOOL_COLORS } from '../../utils/toolColors';
 import { ORDERED_CURRENCIES } from '../../utils/currencySummary';
@@ -515,20 +518,10 @@ export const ExportStudioPanel: React.FC<ExportStudioPanelProps> = ({
                       <label style={{ display: 'block', fontSize: '0.74rem', fontWeight: 700, color: 'var(--text-secondary, #64748B)', marginBottom: '4px' }}>
                         Mes del Presupuesto:
                       </label>
-                      <input
-                        type="month"
-                        aria-label="Mes del Presupuesto"
+                      <MonthPicker
                         value={config.monthYear}
-                        onChange={(e) => updateConfig({ monthYear: e.target.value })}
-                        style={{
-                          padding: '6px 10px',
-                          borderRadius: '8px',
-                          border: '1px solid var(--border-color, rgba(0, 0, 0, 0.15))',
-                          fontSize: '0.82rem',
-                          background: 'var(--surface-color, #FFFFFF)',
-                          color: 'var(--text-primary, #0F172A)',
-                          fontVariantNumeric: 'tabular-nums',
-                        }}
+                        onChange={(val) => updateConfig({ monthYear: val })}
+                        ariaLabel="Mes del Presupuesto"
                       />
                     </div>
 
@@ -672,20 +665,10 @@ export const ExportStudioPanel: React.FC<ExportStudioPanelProps> = ({
                   <label style={{ display: 'block', fontSize: '0.74rem', fontWeight: 700, color: 'var(--text-secondary, #64748B)', marginBottom: '4px' }}>
                     Mes de Gastos Fijos:
                   </label>
-                  <input
-                    type="month"
-                    aria-label="Mes de Gastos Fijos"
+                  <MonthPicker
                     value={config.monthYear}
-                    onChange={(e) => updateConfig({ monthYear: e.target.value })}
-                    style={{
-                      padding: '6px 10px',
-                      borderRadius: '8px',
-                      border: '1px solid var(--border-color, rgba(0, 0, 0, 0.15))',
-                      fontSize: '0.82rem',
-                      background: 'var(--surface-color, #FFFFFF)',
-                      color: 'var(--text-primary, #0F172A)',
-                      fontVariantNumeric: 'tabular-nums',
-                    }}
+                    onChange={(val) => updateConfig({ monthYear: val })}
+                    ariaLabel="Mes de Gastos Fijos"
                   />
                 </div>
               )}
@@ -696,20 +679,10 @@ export const ExportStudioPanel: React.FC<ExportStudioPanelProps> = ({
                   <label style={{ display: 'block', fontSize: '0.74rem', fontWeight: 700, color: 'var(--text-secondary, #64748B)', marginBottom: '4px' }}>
                     Mes de Ingresos Mensuales:
                   </label>
-                  <input
-                    type="month"
-                    aria-label="Mes de Ingresos Mensuales"
+                  <MonthPicker
                     value={config.monthYear}
-                    onChange={(e) => updateConfig({ monthYear: e.target.value })}
-                    style={{
-                      padding: '6px 10px',
-                      borderRadius: '8px',
-                      border: '1px solid var(--border-color, rgba(0, 0, 0, 0.15))',
-                      fontSize: '0.82rem',
-                      background: 'var(--surface-color, #FFFFFF)',
-                      color: 'var(--text-primary, #0F172A)',
-                      fontVariantNumeric: 'tabular-nums',
-                    }}
+                    onChange={(val) => updateConfig({ monthYear: val })}
+                    ariaLabel="Mes de Ingresos Mensuales"
                   />
                 </div>
               )}
@@ -1225,6 +1198,9 @@ export const ExportStudioPanel: React.FC<ExportStudioPanelProps> = ({
             <span
               key={chip.label}
               style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '4px',
                 fontSize: '0.7rem',
                 fontWeight: 700,
                 padding: '2px 8px',
@@ -1234,7 +1210,8 @@ export const ExportStudioPanel: React.FC<ExportStudioPanelProps> = ({
                 border: chip.active ? '1px solid var(--income-color, rgba(16, 185, 129, 0.3))' : '1px solid transparent',
               }}
             >
-              {chip.active ? `✓ ${chip.label}` : `✗ ${chip.label}`}
+              {chip.active ? <Check size={11} aria-hidden="true" /> : <X size={11} aria-hidden="true" />}
+              <span>{chip.label}</span>
             </span>
           ))}
         </div>
@@ -1370,7 +1347,8 @@ export const ExportStudioPanel: React.FC<ExportStudioPanelProps> = ({
             }}
           >
             <Mail size={16} />
-            <span>Enviar por Correo {showEmailInline ? '▴' : '▾'}</span>
+            <span>Enviar por Correo</span>
+            {showEmailInline ? <ChevronUp size={15} aria-hidden="true" /> : <ChevronDown size={15} aria-hidden="true" />}
           </button>
         </div>
 

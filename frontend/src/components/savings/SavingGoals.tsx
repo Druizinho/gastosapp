@@ -284,7 +284,7 @@ export const SavingGoals: React.FC<SavingGoalsProps> = ({ onBack }) => {
       setSelectedGoal(updated);
       await fetchData(true);
       if (newStatus) {
-        toast.success(goal.type === 'project' ? '🎉 ¡Proyecto finalizado con éxito!' : '🎉 ¡Meta marcada como completada!');
+        toast.success(goal.type === 'project' ? '¡Proyecto finalizado con éxito!' : '¡Meta marcada como completada!');
       } else {
         toast.info(goal.type === 'project' ? 'Proyecto reabierto para nuevos registros' : 'Fondo reabierto');
       }
@@ -306,7 +306,7 @@ export const SavingGoals: React.FC<SavingGoalsProps> = ({ onBack }) => {
         toast.success(isProj ? 'Proyecto actualizado exitosamente' : 'Fondo actualizado exitosamente');
       } else {
         saved = await createSavingGoal(data as SavingGoalCreate);
-        toast.success(isProj ? '¡Proyecto creado con éxito! 🛠️' : '¡Fondo de ahorro creado! 🐷');
+        toast.success(isProj ? '¡Proyecto creado con éxito!' : '¡Fondo de ahorro creado!');
       }
       setShowGoalForm(false);
       setEditingGoal(undefined);
@@ -351,7 +351,7 @@ export const SavingGoals: React.FC<SavingGoalsProps> = ({ onBack }) => {
       if (editingDeposit) {
         toast.success(isProj ? 'Pago actualizado correctamente' : 'Aporte actualizado correctamente');
       } else if (updated.is_completed) {
-        toast.success(isProj ? '🎉 ¡Proyecto completado!' : '🎉 ¡Felicidades! Fondo completado al 100%');
+        toast.success(isProj ? '¡Proyecto completado!' : '¡Felicidades! Fondo completado al 100%');
       } else {
         toast.success(isProj ? 'Pago registrado correctamente' : 'Aporte registrado correctamente');
       }
@@ -776,7 +776,7 @@ export const SavingGoals: React.FC<SavingGoalsProps> = ({ onBack }) => {
                 gap: '0.35rem',
               }}>
                 <CheckCircle2 size={12} />
-                {isProject ? 'Finalizado' : 'Completado 🎉'}
+                {isProject ? 'Finalizado' : 'Completado'}
               </span>
             )}
 

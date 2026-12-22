@@ -1,5 +1,5 @@
-import React, { useRef, useMemo, useState } from 'react';
-import { Calendar, ChevronDown } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Calendar, ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react';
 
 export interface MonthPickerProps {
   /** Month formatted as "YYYY-MM" */
@@ -26,11 +26,48 @@ export interface MonthPickerProps {
   monthFormat?: 'short' | 'full';
 }
 
+interface ParsedYearMonth {
+  year: number;
+  month: number;
+}
+
+interface PopoverPosition {
+  left: number;
+  openAbove: boolean;
+}
+
 const SHORT_MONTHS = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
 const FULL_MONTHS = [
   'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio',
-  'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'
+  'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre',
 ];
+
+const parseYearMonth = (val?: string): ParsedYearMonth | null => {
+  if (!val) return null;
+  const match = /^(\d{4})-(\d{2})$/.exec(val.trim());
+  if (!match) return null;
+  const year = parseInt(match[1], 10);
+  const month = parseInt(match[2], 10);
+  if (month < 1 || month > 12) return null;
+  return { year, month };
+};
+
+const formatYearMonth = (year: number, month: number): string => {
+  return `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}`;
+};
+
+const getCurrentLocalYearMonth = (): string => {
+  const now = new Date();
+  return formatYearMonth(now.getFullYear(), now.getMonth() + 1);
+};
+
+const isYearMonthDisabled = (ym: string, min?: string, max?: string): boolean => {
+  const minVal = parseYearMonth(min) ? min!.trim() : '';
+  const maxVal = parseYearMonth(max) ? max!.trim() : '';
+  if (minVal && ym < minVal) return true;
+  if (maxVal && ym > maxVal) return true;
+  return false;
+};
 
 const formatShortMonth = (val: string): string => {
   if (!val) return '';
@@ -52,6 +89,32 @@ const formatFullMonth = (val: string): string => {
   return `${name} ${year}`;
 };
 
+const computePopoverPosition = (el: HTMLElement | null): PopoverPosition => {
+  if (!el || typeof window === 'undefined') {
+    return { left: 0, openAbove: false };
+  }
+
+  const rect = el.getBoundingClientRect();
+  const margin = 12;
+  const estimatedWidth = Math.min(264, Math.max(200, window.innerWidth - margin * 2));
+  const estimatedHeight = 296;
+
+  let viewportLeft = rect.left;
+  if (viewportLeft + estimatedWidth > window.innerWidth - margin) {
+    viewportLeft = rect.right - estimatedWidth;
+  }
+  const maxViewportLeft = Math.max(margin, window.innerWidth - margin - estimatedWidth);
+  viewportLeft = Math.min(Math.max(margin, viewportLeft), maxViewportLeft);
+
+  const spaceBelow = window.innerHeight - rect.bottom;
+  const openAbove = spaceBelow < estimatedHeight && rect.top > spaceBelow;
+
+  return {
+    left: Math.round(viewportLeft - rect.left),
+    openAbove,
+  };
+};
+
 export const MonthPicker: React.FC<MonthPickerProps> = ({
   value,
   onChange,
@@ -65,9 +128,21 @@ export const MonthPicker: React.FC<MonthPickerProps> = ({
   variant = 'default',
   monthFormat,
 }) => {
-  const inputRef = useRef<HTMLInputElement>(null);
-  const [isPressed, setIsPressed] = useState(false);
-  const [isHovered, setIsHovered] = useState(false);
+  const containerRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const [isOpen, setIsOpen] = useState(false);
+  const [viewYear, setViewYear] = useState<number>(() => {
+    return parseYearMonth(value)?.year ?? new Date().getFullYear();
+  });
+  const [popoverPos, setPopoverPos] = useState<PopoverPosition>({ left: 0, openAbove: false });
+
+  const currentYearMonth = getCurrentLocalYearMonth();
+  const minParsed = useMemo(() => parseYearMonth(min), [min]);
+  const maxParsed = useMemo(() => parseYearMonth(max), [max]);
+  const canGoPrevYear = !minParsed || viewYear > minParsed.year;
+  const canGoNextYear = !maxParsed || viewYear < maxParsed.year;
+  const isCurrentMonthDisabled = isYearMonthDisabled(currentYearMonth, min, max);
+  const showPopover = isOpen && !disabled;
 
   const displayLabel = useMemo(() => {
     if (formatLabel) return formatLabel(value);
@@ -77,34 +152,67 @@ export const MonthPicker: React.FC<MonthPickerProps> = ({
     return formatShortMonth(value);
   }, [value, formatLabel, monthFormat, variant]);
 
-  const handleOpenPicker = () => {
-    if (disabled) return;
-    const input = inputRef.current;
-    if (!input) return;
+  useEffect(() => {
+    if (!showPopover) return;
 
-    // Modern browsers support showPicker() on input elements from user gestures
-    try {
-      if (typeof input.showPicker === 'function') {
-        input.showPicker();
-        return;
+    const handleOutside = (event: MouseEvent | TouchEvent) => {
+      const target = event.target as Node | null;
+      if (containerRef.current && target && !containerRef.current.contains(target)) {
+        setIsOpen(false);
       }
-    } catch {
-      // In case browser restricts showPicker()
-    }
+    };
 
-    // Fallback: briefly allow pointer events and trigger focus/click
-    try {
-      input.style.pointerEvents = 'auto';
-      input.focus();
-      input.click();
-      input.style.pointerEvents = 'none';
-    } catch {
-      // Safe fallback
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        setIsOpen(false);
+        triggerRef.current?.focus({ preventScroll: true });
+      }
+    };
+
+    const handleResize = () => {
+      setPopoverPos(computePopoverPosition(containerRef.current));
+    };
+
+    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('touchstart', handleOutside, { passive: true });
+    document.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('resize', handleResize);
+
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('touchstart', handleOutside);
+      document.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('resize', handleResize);
+    };
+  }, [showPopover]);
+
+  const handleToggle = () => {
+    if (disabled) return;
+    if (isOpen) {
+      setIsOpen(false);
+      return;
     }
+    const parsed = parseYearMonth(value);
+    setViewYear(parsed?.year ?? new Date().getFullYear());
+    setPopoverPos(computePopoverPosition(containerRef.current));
+    setIsOpen(true);
   };
+
+  const handleSelectMonth = (ym: string) => {
+    onChange(ym);
+    setIsOpen(false);
+    triggerRef.current?.focus({ preventScroll: true });
+  };
+
+  const triggerClass =
+    variant === 'subtle'
+      ? 'month-picker-trigger month-picker-trigger--subtle'
+      : 'month-picker-trigger month-picker-trigger--default';
 
   return (
     <div
+      ref={containerRef}
       className={className}
       style={{
         position: 'relative',
@@ -115,64 +223,19 @@ export const MonthPicker: React.FC<MonthPickerProps> = ({
       }}
     >
       <button
+        ref={triggerRef}
         type="button"
         disabled={disabled}
-        onClick={handleOpenPicker}
-        onMouseEnter={() => {
-          if (!disabled) setIsHovered(true);
-        }}
-        onMouseLeave={() => {
-          setIsHovered(false);
-          setIsPressed(false);
-        }}
-        onMouseDown={() => {
-          if (!disabled) setIsPressed(true);
-        }}
-        onMouseUp={() => setIsPressed(false)}
-        onTouchStart={() => {
-          if (!disabled) setIsPressed(true);
-        }}
-        onTouchEnd={() => setIsPressed(false)}
-        onTouchCancel={() => setIsPressed(false)}
+        onClick={handleToggle}
+        aria-haspopup="dialog"
+        aria-expanded={showPopover}
         aria-label={`${ariaLabel}, actual: ${displayLabel}`}
         title={`${ariaLabel} (${displayLabel})`}
-        style={{
-          display: 'inline-flex',
-          alignItems: 'center',
-          gap: variant === 'subtle' ? '0.35rem' : '0.45rem',
-          background: variant === 'subtle'
-            ? (isHovered && !disabled ? 'var(--surface-color, #FFFFFF)' : 'var(--surface-muted, rgba(0, 0, 0, 0.04))')
-            : 'var(--surface-color, #FFFFFF)',
-          color: variant === 'subtle'
-            ? 'var(--text-secondary, #475569)'
-            : 'var(--text-primary, #0F172A)',
-          padding: variant === 'subtle'
-            ? '0.22rem 0.55rem 0.22rem 0.48rem'
-            : '0.42rem 0.65rem',
-          borderRadius: variant === 'subtle'
-            ? 'var(--radius-full, 9999px)'
-            : 'var(--radius-md, 12px)',
-          border: variant === 'subtle'
-            ? (isHovered && !disabled ? '1px solid var(--border-color, rgba(0,0,0,0.18))' : '1px solid var(--border-color, rgba(0,0,0,0.08))')
-            : '1px solid var(--border-color, rgba(0,0,0,0.08))',
-          boxShadow: variant === 'subtle'
-            ? (isHovered && !disabled ? 'var(--shadow-sm, 0 1px 2px rgba(0,0,0,0.04))' : 'none')
-            : 'var(--shadow-sm, 0 1px 2px rgba(0,0,0,0.04))',
-          cursor: disabled ? 'not-allowed' : 'pointer',
-          opacity: disabled ? 0.6 : 1,
-          fontFamily: 'inherit',
-          fontSize: variant === 'subtle' ? '0.78rem' : '0.82rem',
-          fontWeight: 600,
-          lineHeight: 1.2,
-          userSelect: 'none',
-          WebkitTapHighlightColor: 'transparent',
-          transform: isPressed && !disabled ? 'scale(0.96)' : 'scale(1)',
-          transition: 'transform 150ms ease-out, background-color 150ms ease-out, border-color 150ms ease-out, box-shadow 150ms ease-out',
-        }}
+        className={triggerClass}
       >
         <Calendar
           size={variant === 'subtle' ? 13 : 16}
-          color="var(--text-secondary, #64748B)"
+          color="var(--text-secondary, #6B7280)"
           aria-hidden="true"
           style={{ flexShrink: 0, pointerEvents: 'none' }}
         />
@@ -180,41 +243,101 @@ export const MonthPicker: React.FC<MonthPickerProps> = ({
         {variant === 'subtle' && (
           <ChevronDown
             size={13}
-            color="var(--text-tertiary, #94A3B8)"
+            color="var(--text-tertiary, #9CA3AF)"
             aria-hidden="true"
-            style={{ flexShrink: 0, pointerEvents: 'none', marginLeft: '-1px' }}
+            style={{
+              flexShrink: 0,
+              pointerEvents: 'none',
+              marginLeft: '-1px',
+              transform: showPopover ? 'rotate(180deg)' : 'rotate(0deg)',
+              transition: 'transform 150ms ease-out',
+            }}
           />
         )}
       </button>
 
-      {/* Hidden native month input that provides the calendar picker popup */}
-      <input
-        ref={inputRef}
-        type="month"
-        value={value}
-        min={min}
-        max={max}
-        disabled={disabled}
-        onChange={(e) => {
-          if (e.target.value) {
-            onChange(e.target.value);
-          }
-        }}
-        tabIndex={-1}
-        aria-hidden="true"
-        style={{
-          position: 'absolute',
-          top: 0,
-          left: 0,
-          width: '100%',
-          height: '100%',
-          opacity: 0,
-          pointerEvents: 'none',
-          margin: 0,
-          padding: 0,
-          border: 'none',
-        }}
-      />
+      {showPopover && (
+        <div
+          role="dialog"
+          aria-modal="false"
+          aria-label={ariaLabel}
+          className="month-picker-popover"
+          style={{
+            left: `${popoverPos.left}px`,
+            ...(popoverPos.openAbove
+              ? { bottom: 'calc(100% + 8px)' }
+              : { top: 'calc(100% + 8px)' }),
+          }}
+        >
+          <div className="month-picker-header">
+            <button
+              type="button"
+              className="month-picker-nav-btn"
+              disabled={!canGoPrevYear}
+              onClick={() => setViewYear((y) => y - 1)}
+              aria-label="Año anterior"
+            >
+              <ChevronLeft size={18} aria-hidden="true" />
+            </button>
+
+            <span className="month-picker-year" aria-live="polite">
+              {viewYear}
+            </span>
+
+            <button
+              type="button"
+              className="month-picker-nav-btn"
+              disabled={!canGoNextYear}
+              onClick={() => setViewYear((y) => y + 1)}
+              aria-label="Año siguiente"
+            >
+              <ChevronRight size={18} aria-hidden="true" />
+            </button>
+          </div>
+
+          <div className="month-picker-grid">
+            {SHORT_MONTHS.map((label, idx) => {
+              const ym = formatYearMonth(viewYear, idx + 1);
+              const isSelected = value === ym;
+              const isCurrent = currentYearMonth === ym;
+              const isDisabled = isYearMonthDisabled(ym, min, max);
+              const cellClasses = [
+                'month-picker-month-btn',
+                isCurrent ? 'month-picker-month-btn--current' : '',
+                isSelected ? 'month-picker-month-btn--selected' : '',
+              ]
+                .filter(Boolean)
+                .join(' ');
+
+              return (
+                <button
+                  key={ym}
+                  type="button"
+                  disabled={isDisabled}
+                  aria-label={`${FULL_MONTHS[idx]} ${viewYear}`}
+                  aria-pressed={isSelected}
+                  aria-current={isCurrent ? 'date' : undefined}
+                  onClick={() => handleSelectMonth(ym)}
+                  className={cellClasses}
+                >
+                  {label}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="month-picker-footer">
+            <button
+              type="button"
+              className="month-picker-today-btn"
+              disabled={isCurrentMonthDisabled}
+              onClick={() => handleSelectMonth(currentYearMonth)}
+            >
+              Mes actual
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

@@ -102,6 +102,7 @@ export const SettingsPage: React.FC = () => {
         </h3>
         <div className="soft-card" style={{ padding: 0, overflow: 'hidden' }}>
           <button 
+            type="button"
             onClick={() => setCurrentView('profile')}
             style={{
               width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'space-between',
@@ -126,6 +127,7 @@ export const SettingsPage: React.FC = () => {
           </button>
 
           <button 
+            type="button"
             onClick={() => setCurrentView('categories')}
             style={{
               width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'space-between',
@@ -257,6 +259,8 @@ export const SettingsPage: React.FC = () => {
           </div>
 
           <button 
+            type="button"
+            onClick={() => showToast('El tema se ajusta automáticamente según tu dispositivo')}
             style={{
               width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'space-between',
               padding: '1.25rem 1.25rem', background: 'transparent', border: 'none', 
@@ -282,6 +286,7 @@ export const SettingsPage: React.FC = () => {
           </button>
 
           <button 
+            type="button"
             style={{
               width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'space-between',
               padding: '1.25rem 1.25rem', background: 'transparent', border: 'none', 
@@ -312,6 +317,7 @@ export const SettingsPage: React.FC = () => {
       {/* Botón de Salir */}
       <div className="soft-card" style={{ padding: 0, overflow: 'hidden', marginTop: '0.5rem' }}>
         <button 
+          type="button"
           onClick={handleSignOut}
           style={{
             width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.75rem',
@@ -333,6 +339,7 @@ export const SettingsPage: React.FC = () => {
       <header style={{ marginBottom: '2rem', paddingTop: '1rem', display: 'flex', alignItems: 'center', gap: '1rem' }}>
         {currentView !== 'menu' && (
           <button 
+            type="button"
             onClick={() => setCurrentView('menu')}
             style={{
               background: 'var(--surface-color)',
@@ -378,9 +385,11 @@ export const SettingsPage: React.FC = () => {
       {toastMessage && (
         <div style={{
           position: 'fixed',
-          bottom: '5.5rem',
+          bottom: 'calc(5.5rem + env(safe-area-inset-bottom, 0px))',
           left: '50%',
           transform: 'translateX(-50%)',
+          width: 'max-content',
+          maxWidth: 'calc(100vw - 2rem)',
           background: 'var(--surface-color, #FFFFFF)',
           color: 'var(--text-primary, #111827)',
           border: '1px solid var(--border-color, #E5E7EB)',

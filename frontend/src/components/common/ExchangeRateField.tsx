@@ -1,7 +1,7 @@
 import React, { useRef, useState, useEffect } from 'react';
 import type { CurrencyType, ExchangeRates } from '../../types';
-import { Info } from 'lucide-react';
-import { formatRateForInput } from '../../utils/currencyFormat';
+import { Info, X } from 'lucide-react';
+import { formatRateForInput, parseLocalizedNumber } from '../../utils/currencyFormat';
 
 export interface ExchangeRateFieldProps {
   currency: CurrencyType;
@@ -86,7 +86,7 @@ export function resolveSubmittedManualRate(params: {
   const trimmed = (params.manualRate || '').trim();
 
   if (trimmed !== '') {
-    const parsed = parseFloat(trimmed.replace(',', '.'));
+    const parsed = parseLocalizedNumber(trimmed, { allowSingleCommaThousands: false });
     if (isNaN(parsed) || parsed <= 0) return undefined;
     if (params.initialData && !currencyChanged && !dateChanged && trimmed === initRateStr) {
       return undefined;
@@ -128,7 +128,7 @@ export function computeCrossCurrencyEquivalent(params: {
   const parsedManual = typeof params.manualRate === 'number'
     ? params.manualRate
     : params.manualRate
-      ? parseFloat(String(params.manualRate).replace(',', '.'))
+      ? parseLocalizedNumber(String(params.manualRate), { allowSingleCommaThousands: false })
       : 0;
   const manualNum = isNaN(parsedManual) ? 0 : parsedManual;
 
@@ -209,18 +209,23 @@ export const ExchangeRateField: React.FC<ExchangeRateFieldProps> = ({
     onShowManualRateChange?.(visible);
   };
 
-  const isUsdtRateMissing =
-    currency === 'USDT' &&
+  const isPrimaryRateMissing =
     rates !== null &&
-    (rates.usdt_bs === null || rates.usdt_bs === undefined || rates.usdt_bs <= 0);
+    (currency === 'USDT'
+      ? !rates.usdt_bs || rates.usdt_bs <= 0
+      : currency === 'EUR_BCV'
+        ? !rates.eur_bs || rates.eur_bs <= 0
+        : currency === 'BS' || currency === 'USD_BCV'
+          ? !rates.usd_bs || rates.usd_bs <= 0
+          : false);
 
   const currentRate = resolveRateForCurrency(currency, rates);
 
   useEffect(() => {
-    if (isUsdtRateMissing && !isManualRateVisible) {
+    if (isPrimaryRateMissing && !isManualRateVisible) {
       setManualRateVisible(true);
     }
-  }, [isUsdtRateMissing]);
+  }, [isPrimaryRateMissing, currency, rates]);
 
   useEffect(() => {
     if (Boolean(manualRate) && !isManualRateVisible) {
@@ -228,12 +233,12 @@ export const ExchangeRateField: React.FC<ExchangeRateFieldProps> = ({
     } else if (
       !manualRate &&
       isManualRateVisible &&
-      !isUsdtRateMissing &&
+      !isPrimaryRateMissing &&
       document.activeElement !== manualRateInputRef.current
     ) {
       setManualRateVisible(false);
     }
-  }, [manualRate, isManualRateVisible, isUsdtRateMissing]);
+  }, [manualRate, isManualRateVisible, isPrimaryRateMissing]);
 
   const handleOpenManualRate = () => {
     setManualRateVisible(true);
@@ -274,11 +279,11 @@ export const ExchangeRateField: React.FC<ExchangeRateFieldProps> = ({
             style={{
               fontSize: '0.82rem',
               fontWeight: 700,
-              color: isUsdtRateMissing ? '#ef4444' : 'var(--text-primary)',
+              color: isPrimaryRateMissing ? '#ef4444' : 'var(--text-primary)',
               fontVariantNumeric: 'tabular-nums',
             }}
           >
-            {isUsdtRateMissing ? (
+            {isPrimaryRateMissing ? (
               'No disponible'
             ) : currentRate && Number(currentRate) > 0 ? (
               `Bs. ${Number(currentRate).toFixed(2)}`
@@ -322,11 +327,11 @@ export const ExchangeRateField: React.FC<ExchangeRateFieldProps> = ({
                 fontWeight: 700,
                 padding: '0.15rem 0.5rem',
                 borderRadius: 'var(--radius-full)',
-                background: isUsdtRateMissing ? 'rgba(239, 68, 68, 0.12)' : 'var(--surface-muted, rgba(0, 0, 0, 0.05))',
-                color: isUsdtRateMissing ? '#ef4444' : 'var(--text-secondary)',
+                background: isPrimaryRateMissing ? 'rgba(239, 68, 68, 0.12)' : 'var(--surface-muted, rgba(0, 0, 0, 0.05))',
+                color: isPrimaryRateMissing ? '#ef4444' : 'var(--text-secondary)',
               }}
             >
-              {isUsdtRateMissing
+              {isPrimaryRateMissing
                 ? 'No hay precio en esta fecha'
                 : currentRate && Number(currentRate) > 0
                   ? `Oficial: Bs. ${Number(currentRate).toFixed(2)}`
@@ -339,8 +344,10 @@ export const ExchangeRateField: React.FC<ExchangeRateFieldProps> = ({
           onClick={handleCloseManualRate}
           className="btn-clear-rate"
           aria-label="Restaurar tasa oficial"
+          style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}
         >
-          ✕ {isEditing ? 'Restaurar' : 'Usar oficial'}
+          <X size={13} />
+          <span>{isEditing ? 'Restaurar' : 'Usar oficial'}</span>
         </button>
       </div>
 
@@ -354,14 +361,18 @@ export const ExchangeRateField: React.FC<ExchangeRateFieldProps> = ({
           onManualRateChange(val);
         }}
         placeholder={
-          isUsdtRateMissing
-            ? 'No hay precio en esta fecha — tasa manual opcional'
+          isPrimaryRateMissing
+            ? currency === 'BS' || currency === 'USD_BCV'
+              ? 'No hay tasa BCV disponible — ingresa una tasa manual'
+              : currency === 'EUR_BCV'
+                ? 'No hay tasa EUR BCV disponible — tasa manual'
+                : 'No hay precio de USDT en esta fecha — tasa manual'
             : currentRate && Number(currentRate) > 0
               ? `Por defecto: Bs. ${Number(currentRate).toFixed(2)}`
               : 'Ej. 36.50'
         }
       />
-      {isUsdtRateMissing ? (
+      {isPrimaryRateMissing ? (
         <div
           style={{
             marginTop: '0.5rem',
@@ -377,7 +388,13 @@ export const ExchangeRateField: React.FC<ExchangeRateFieldProps> = ({
           }}
         >
           <Info size={16} style={{ flexShrink: 0, marginTop: '2px', color: '#b45309' }} />
-          <span>No hay precio de USDT en esta fecha. Puedes ingresar una tasa manual (opcional).</span>
+          <span>
+            {currency === 'BS' || currency === 'USD_BCV'
+              ? 'No hay tasa BCV disponible para esta fecha. Ingresa una tasa manual.'
+              : currency === 'EUR_BCV'
+                ? 'No hay tasa EUR BCV disponible para esta fecha. Ingresa una tasa manual.'
+                : 'No hay precio de USDT en esta fecha. Ingresa una tasa manual.'}
+          </span>
         </div>
       ) : (
         <div
@@ -400,7 +417,7 @@ export const ExchangeRateField: React.FC<ExchangeRateFieldProps> = ({
               ? mode === 'income'
                 ? 'Esta fue la tasa de cambio usada en su momento. Modifícala solo si deseas recalcular el ingreso.'
                 : 'Esta fue la tasa de cambio usada en su momento. Modifícala solo si deseas recalcular el gasto.'
-              : '💡 Déjalo en blanco para usar la tasa de cambio automática del sistema (BCV o Binance).'}
+              : 'Déjalo en blanco para usar la tasa de cambio automática del sistema (BCV o Binance).'}
           </span>
         </div>
       )}

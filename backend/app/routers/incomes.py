@@ -53,6 +53,9 @@ async def check_income(
 ):
     rates = await bcv_service.get_rates_for_date(target_date=check.payment_date, db=db)
     currency_str = check.currency.value if hasattr(check.currency, "value") else str(check.currency or "BS")
+    rates = await bcv_service.ensure_rates_for_write(
+        rates, currency_str, check.manual_rate, check.payment_date, db=db
+    )
     equivalents = bcv_service.convert_amount(
         amount=check.real_amount,
         currency=currency_str,
@@ -129,6 +132,9 @@ async def create_income(
 ):
     rates = await bcv_service.get_rates_for_date(target_date=income.date, db=db)
     currency_str = income.currency.value if hasattr(income.currency, "value") else str(income.currency or "BS")
+    rates = await bcv_service.ensure_rates_for_write(
+        rates, currency_str, income.manual_rate, income.date, db=db
+    )
     equivalents = bcv_service.convert_amount(
         amount=income.amount,
         currency=currency_str,
@@ -144,7 +150,7 @@ async def create_income(
 @router.get("/api/incomes/", response_model=List[schemas.IncomeResponse], tags=["incomes"])
 async def read_incomes(
     skip: int = 0,
-    limit: int = 200,
+    limit: int = 1000,
     date_from: Optional[date] = None,
     date_to: Optional[date] = None,
     db: AsyncSession = Depends(get_db),
@@ -187,10 +193,17 @@ async def update_income(
         target_date = income.date if income.date is not None else db_income.date
         date_changed = (income.date is not None and income.date != db_income.date)
         rates = await bcv_service.resolve_rates_for_update(
-            db_income, target_date=target_date, existing_date=db_income.date, db=db
+            db_income,
+            target_date=target_date,
+            existing_date=db_income.date,
+            db=db,
+            target_currency=currency_str,
         )
         eff_manual = bcv_service.resolve_manual_rate_for_update(
             db_income, currency_str, income.manual_rate, date_changed=date_changed
+        )
+        rates = await bcv_service.ensure_rates_for_write(
+            rates, currency_str, eff_manual, target_date, db=db
         )
         equivalents = bcv_service.convert_amount(
             amount=amount,

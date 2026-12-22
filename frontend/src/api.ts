@@ -66,8 +66,8 @@ api.interceptors.response.use(
   }
 );
 
-export const getExpenses = async (from?: string, to?: string): Promise<Expense[]> => {
-  const params: any = {};
+export const getExpenses = async (from?: string, to?: string, limit: number = 1000): Promise<Expense[]> => {
+  const params: Record<string, string | number> = { limit };
   if (from) params.date_from = from;
   if (to) params.date_to = to;
   const response = await api.get('/expenses/', { params });
@@ -362,8 +362,8 @@ export const deleteDebtPayment = async (paymentId: string): Promise<Debt> => {
 
 // Real Incomes
 
-export const getIncomes = async (from?: string, to?: string): Promise<Income[]> => {
-  const params: any = {};
+export const getIncomes = async (from?: string, to?: string, limit: number = 1000): Promise<Income[]> => {
+  const params: Record<string, string | number> = { limit };
   if (from) params.date_from = from;
   if (to) params.date_to = to;
   const response = await api.get('/incomes/', { params });

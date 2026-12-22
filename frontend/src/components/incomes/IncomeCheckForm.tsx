@@ -1,11 +1,11 @@
-import React, { useState, useEffect, useContext } from 'react';
+import React, { useState, useEffect, useContext, useRef } from 'react';
 
 import { checkIncome, getRates } from '../../api';
 import type { EstimatedIncome, IncomeCheckCreate, CurrencyType, ExchangeRates } from '../../types';
 import { CURRENCY_OPTIONS } from '../../types';
 import { ExchangeRateField, computeCrossCurrencyEquivalent } from '../common';
 import { ToastContext } from '../ui/Toast';
-import { convertItemAmountToTargetCurrency } from '../../utils/currencyFormat';
+import { convertItemAmountToTargetCurrency, parseLocalizedNumber } from '../../utils/currencyFormat';
 
 interface IncomeCheckFormProps {
   income: EstimatedIncome;
@@ -24,19 +24,20 @@ const IncomeCheckForm: React.FC<IncomeCheckFormProps> = ({ income, monthYear, on
   const [rates, setRates] = useState<ExchangeRates | null>(null);
   const effectiveRates = rates;
 
-  const isPreviouslyPartial = Boolean(income.checks?.[0]?.is_partial);
-  const alreadyPaid = (isPreviouslyPartial && income.checks?.[0])
+  const activeCheck = income.checks?.find((c) => c.month_year === monthYear) || income.checks?.[0];
+  const isPreviouslyPartial = Boolean(activeCheck?.is_partial);
+  const alreadyPaid = (isPreviouslyPartial && activeCheck)
     ? convertItemAmountToTargetCurrency(
         {
-          amount: income.checks[0].real_amount,
-          currency: income.checks[0].currency,
-          amount_bs: (income.checks[0] as any).amount_bs,
-          amount_usd: (income.checks[0] as any).amount_usd,
-          amount_eur: (income.checks[0] as any).amount_eur,
-          amount_usdt: (income.checks[0] as any).amount_usdt,
-          rate_usd_bs: (income.checks[0] as any).rate_usd_bs,
-          rate_eur_bs: (income.checks[0] as any).rate_eur_bs,
-          rate_usdt_bs: (income.checks[0] as any).rate_usdt_bs,
+          amount: activeCheck.real_amount,
+          currency: activeCheck.currency,
+          amount_bs: activeCheck.amount_bs,
+          amount_usd: activeCheck.amount_usd,
+          amount_eur: activeCheck.amount_eur,
+          amount_usdt: activeCheck.amount_usdt,
+          rate_usd_bs: activeCheck.rate_usd_bs,
+          rate_eur_bs: activeCheck.rate_eur_bs,
+          rate_usdt_bs: activeCheck.rate_usdt_bs,
         },
         income.currency,
         effectiveRates
@@ -56,42 +57,53 @@ const IncomeCheckForm: React.FC<IncomeCheckFormProps> = ({ income, monthYear, on
   const [notes, setNotes] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const userEditedAmountRef = useRef(false);
+  const submittingRef = useRef(false);
 
   useEffect(() => {
     getRates(paymentDate || undefined).then(setRates).catch(console.error);
   }, [paymentDate]);
 
   useEffect(() => {
+    userEditedAmountRef.current = false;
+  }, [income.id]);
+
+  useEffect(() => {
     setCurrency(income.currency);
   }, [income]);
 
   useEffect(() => {
+    if (userEditedAmountRef.current) return;
     const remaining = isPreviouslyPartial
       ? Number(Math.max(Number(income.expected_amount) - alreadyPaid, 0).toFixed(2)).toString()
       : Number(Number(income.expected_amount).toFixed(2)).toString();
     setRealAmount(remaining);
-  }, [isPartial, income, isPreviouslyPartial]);
+  }, [isPartial, income, isPreviouslyPartial, alreadyPaid]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submittingRef.current) return;
+    submittingRef.current = true;
     setError(null);
 
-    const amountNum = parseFloat(realAmount.replace(',', '.'));
-    if (isNaN(amountNum) || amountNum <= 0) {
+    const amountNum = parseLocalizedNumber(realAmount);
+    if (!Number.isFinite(amountNum) || amountNum <= 0) {
       const err = 'Por favor, ingresa un monto válido.';
       setError(err);
       if (toast) toast.error(err);
+      submittingRef.current = false;
       return;
     }
 
     setIsSubmitting(true);
     try {
+      const parsedManual = parseLocalizedNumber(manualRate, { allowSingleCommaThousands: false });
       const checkData: IncomeCheckCreate = {
         month_year: monthYear,
         real_amount: amountNum,
         currency,
         payment_date: paymentDate,
-        manual_rate: manualRate ? parseFloat(manualRate.replace(',', '.')) : undefined,
+        manual_rate: Number.isFinite(parsedManual) && parsedManual > 0 ? parsedManual : undefined,
         is_partial: isPartial,
         pending_date: isPartial && pendingDate ? pendingDate : null,
         notes: notes || undefined,
@@ -108,13 +120,13 @@ const IncomeCheckForm: React.FC<IncomeCheckFormProps> = ({ income, monthYear, on
         toast.error(errorMsg);
       }
     } finally {
+      submittingRef.current = false;
       setIsSubmitting(false);
     }
   };
 
-  const receivedAmount = realAmount;
-  const parsedAmount = parseFloat(receivedAmount.replace(',', '.'));
-  const currentAmount = !isNaN(parsedAmount) ? parsedAmount : 0;
+  const parsedAmount = parseLocalizedNumber(realAmount);
+  const currentAmount = Number.isFinite(parsedAmount) ? parsedAmount : 0;
   const isSameCurrency = currency === income.currency;
 
   const { convertedEquivalent } = computeCrossCurrencyEquivalent({
@@ -133,7 +145,7 @@ const IncomeCheckForm: React.FC<IncomeCheckFormProps> = ({ income, monthYear, on
       }}
     >
       <div className="expense-form-container" onClick={(e) => e.stopPropagation()}>
-        <h2>{income.checks?.[0]?.is_partial ? `Completar Cobro: ${income.name}` : `Confirmar Ingreso: ${income.name}`}</h2>
+        <h2>{activeCheck?.is_partial ? `Completar Cobro: ${income.name}` : `Confirmar Ingreso: ${income.name}`}</h2>
 
         {error && (
           <div
@@ -181,7 +193,10 @@ const IncomeCheckForm: React.FC<IncomeCheckFormProps> = ({ income, monthYear, on
                 type="text"
                 inputMode="decimal"
                 value={realAmount}
-                onChange={(e) => setRealAmount(e.target.value.replace(/[^0-9.,]/g, ''))}
+                onChange={(e) => {
+                  userEditedAmountRef.current = true;
+                  setRealAmount(e.target.value.replace(/[^0-9.,]/g, ''));
+                }}
                 placeholder="0.00"
                 required
               />

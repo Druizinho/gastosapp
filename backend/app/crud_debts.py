@@ -11,6 +11,7 @@ from datetime import datetime, timezone, date
 from . import models, schemas, sharing, bcv_service
 from .push_service import send_notification_to_user, resolve_notifications_for_entity
 from .crud_budgets import check_and_notify_budget_thresholds
+from .time_utils import vet_today
 
 
 def _debt_url(debt_type: Optional[str]) -> str:
@@ -381,7 +382,7 @@ async def add_debt_payment(db: AsyncSession, debt_id: UUID, user_id: UUID, payme
                 "currency": raw_curr,
                 "description": f"Cobro: {db_debt.concept} <- {db_debt.counterpart}",
                 "category": income_cat,
-                "date": data.get("payment_date") or date.today(),
+                "date": data.get("payment_date") or vet_today(),
                 "user_id": user_id
             }
             for key in ["amount_usd", "amount_bs", "amount_eur", "amount_usdt", "rate_usd_bs", "rate_eur_bs", "rate_usdt_bs"]:
@@ -398,7 +399,7 @@ async def add_debt_payment(db: AsyncSession, debt_id: UUID, user_id: UUID, payme
                 "currency": raw_curr,
                 "description": f"Abono: {db_debt.concept} -> {db_debt.counterpart}",
                 "category": effective_category,
-                "date": data.get("payment_date") or date.today(),
+                "date": data.get("payment_date") or vet_today(),
                 "user_id": user_id
             }
             for key in ["amount_usd", "amount_bs", "amount_eur", "amount_usdt", "rate_usd_bs", "rate_eur_bs", "rate_usdt_bs"]:
@@ -458,7 +459,7 @@ async def add_debt_payment(db: AsyncSession, debt_id: UUID, user_id: UUID, payme
                 entity_id=debt_id,
             )
 
-    pay_date = data.get("payment_date") or date.today()
+    pay_date = data.get("payment_date") or vet_today()
     await db.commit()
     _exp = db.expire_all()
     if hasattr(_exp, "__await__"):
@@ -611,7 +612,7 @@ async def update_debt_payment(
                     "currency": raw_curr,
                     "description": f"Cobro: {db_debt.concept} <- {db_debt.counterpart}",
                     "category": effective_cat if effective_cat != "Sin Categoría" else "Otros ingresos",
-                    "date": payment.payment_date or date.today(),
+                    "date": payment.payment_date or vet_today(),
                     "user_id": payment.paid_by_user_id or user_id
                 }
                 for key in ["amount_usd", "amount_bs", "amount_eur", "amount_usdt", "rate_usd_bs", "rate_eur_bs", "rate_usdt_bs"]:
@@ -628,7 +629,7 @@ async def update_debt_payment(
                 "currency": raw_curr,
                 "description": f"Cobro: {db_debt.concept} <- {db_debt.counterpart}",
                 "category": effective_cat if effective_cat != "Sin Categoría" else "Otros ingresos",
-                "date": payment.payment_date or date.today(),
+                "date": payment.payment_date or vet_today(),
                 "user_id": payment.paid_by_user_id or user_id
             }
             for key in ["amount_usd", "amount_bs", "amount_eur", "amount_usdt", "rate_usd_bs", "rate_eur_bs", "rate_usdt_bs"]:
@@ -666,7 +667,7 @@ async def update_debt_payment(
                     "currency": raw_curr,
                     "description": f"Abono: {db_debt.concept} -> {db_debt.counterpart}",
                     "category": payment.category or effective_cat,
-                    "date": payment.payment_date or date.today(),
+                    "date": payment.payment_date or vet_today(),
                     "user_id": payment.paid_by_user_id or user_id
                 }
                 for key in ["amount_usd", "amount_bs", "amount_eur", "amount_usdt", "rate_usd_bs", "rate_eur_bs", "rate_usdt_bs"]:
@@ -683,7 +684,7 @@ async def update_debt_payment(
                 "currency": raw_curr,
                 "description": f"Abono: {db_debt.concept} -> {db_debt.counterpart}",
                 "category": payment.category or effective_cat,
-                "date": payment.payment_date or date.today(),
+                "date": payment.payment_date or vet_today(),
                 "user_id": payment.paid_by_user_id or user_id
             }
             for key in ["amount_usd", "amount_bs", "amount_eur", "amount_usdt", "rate_usd_bs", "rate_eur_bs", "rate_usdt_bs"]:
@@ -697,7 +698,7 @@ async def update_debt_payment(
     await db.flush()
     await sharing.recompute_settlement(db, "debt", [debt_id])
 
-    pay_date = payment.payment_date or date.today()
+    pay_date = payment.payment_date or vet_today()
     await db.commit()
     _exp = db.expire_all()
     if hasattr(_exp, "__await__"):

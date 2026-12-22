@@ -1,18 +1,22 @@
 import { useState, useMemo, useEffect } from 'react';
-import type { Expense, Category } from '../../types';
+import type { Expense, Category, ExchangeRates } from '../../types';
 import { CURRENCY_OPTIONS } from '../../types';
 import ExpenseItem from './ExpenseItem';
 import AmountRangeFilter from './AmountRangeFilter';
 import { Filter, ChevronDown, ChevronUp, Search } from 'lucide-react';
+import { useCurrencyPreference } from '../../context/CurrencyPreferenceContext';
+import { convertItemAmountToMainCurrency, formatCurrencyAmount } from '../../utils/currencyFormat';
 
 interface ExpenseListProps {
   expenses: Expense[];
   categories: Category[];
+  rates?: ExchangeRates | null;
   onEdit: (expense: Expense) => void;
   onDelete: (id: string) => void;
 }
 
-const ExpenseList: React.FC<ExpenseListProps> = ({ expenses, categories, onEdit, onDelete }) => {
+const ExpenseList: React.FC<ExpenseListProps> = ({ expenses, categories, rates, onEdit, onDelete }) => {
+  const { mainCurrency } = useCurrencyPreference();
   const [filterCategory, setFilterCategory] = useState<string>('All');
   const [filterCurrency, setFilterCurrency] = useState<string>('All');
   const [showFilters, setShowFilters] = useState(false);
@@ -74,14 +78,13 @@ const ExpenseList: React.FC<ExpenseListProps> = ({ expenses, categories, onEdit,
   const categoryStats = useMemo(() => {
     if (filterCategory === 'All') return null;
 
-    let totalPeriodUsd = 0;
+    let totalPeriod = 0;
     filteredExpenses.forEach(exp => {
-      const amountUsd = typeof exp.amount_usd === 'string' ? parseFloat(exp.amount_usd) : (exp.amount_usd || 0);
-      totalPeriodUsd += amountUsd;
+      totalPeriod += convertItemAmountToMainCurrency(exp, mainCurrency, rates);
     });
 
-    return { totalPeriodUsd };
-  }, [filteredExpenses, filterCategory]);
+    return { totalPeriod };
+  }, [filteredExpenses, filterCategory, mainCurrency, rates]);
 
   const getCurrencyLabel = (currency: string) => {
     switch (currency) {
@@ -157,7 +160,8 @@ const ExpenseList: React.FC<ExpenseListProps> = ({ expenses, categories, onEdit,
         </div>
 
         {/* Botón de Filtros */}
-        <button 
+        <button
+          type="button"
           onClick={() => setShowFilters(!showFilters)}
           style={{ 
             display: 'flex', 
@@ -249,10 +253,10 @@ const ExpenseList: React.FC<ExpenseListProps> = ({ expenses, categories, onEdit,
           {filterCategory !== 'All' && categoryStats && (
             <div className="soft-card" style={{ flex: '1 1 200px', padding: '1.5rem', textAlign: 'center' }}>
               <h4 style={{ margin: '0 0 0.5rem 0', color: 'var(--text-tertiary)', fontSize: '0.9rem', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                Total de {filterCategory} (USD)
+                Total de {filterCategory} ({mainCurrency})
               </h4>
               <p style={{ margin: 0, fontSize: '2rem', fontWeight: 'bold', color: 'var(--text-primary)' }}>
-                ${categoryStats.totalPeriodUsd.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                {formatCurrencyAmount(categoryStats.totalPeriod, mainCurrency)}
               </p>
             </div>
           )}
@@ -287,6 +291,7 @@ const ExpenseList: React.FC<ExpenseListProps> = ({ expenses, categories, onEdit,
               <ExpenseItem
                 key={expense.id}
                 expense={expense}
+                rates={rates}
                 onEdit={onEdit}
                 onDelete={onDelete}
                 categoryColor={color}
@@ -297,7 +302,8 @@ const ExpenseList: React.FC<ExpenseListProps> = ({ expenses, categories, onEdit,
           
           {totalPages > 1 && (
             <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '1rem', marginTop: '1.5rem', paddingBottom: '1rem' }}>
-              <button 
+              <button
+                type="button"
                 onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
                 disabled={currentPage === 1}
                 style={{
@@ -317,7 +323,8 @@ const ExpenseList: React.FC<ExpenseListProps> = ({ expenses, categories, onEdit,
                 Página {currentPage} de {totalPages}
               </span>
               
-              <button 
+              <button
+                type="button"
                 onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
                 disabled={currentPage === totalPages}
                 style={{

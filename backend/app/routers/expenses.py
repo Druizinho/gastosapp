@@ -41,9 +41,13 @@ async def read_rates(target_date: Optional[date] = None, db: AsyncSession = Depe
 @router.post("/", response_model=schemas.ExpenseResponse)
 async def create_expense(expense: schemas.ExpenseCreate, db: AsyncSession = Depends(get_db), user_id: UUID = Depends(get_current_user)):
     rates = await bcv_service.get_rates_for_date(target_date=expense.date, db=db)
+    currency_str = expense.currency.value if expense.currency else "BS"
+    rates = await bcv_service.ensure_rates_for_write(
+        rates, currency_str, expense.manual_rate, expense.date, db=db
+    )
     equivalents = bcv_service.convert_amount(
         amount=expense.amount,
-        currency=expense.currency.value if expense.currency else "BS",
+        currency=currency_str,
         rates=rates,
         manual_rate=expense.manual_rate
     )
@@ -52,7 +56,7 @@ async def create_expense(expense: schemas.ExpenseCreate, db: AsyncSession = Depe
 @router.get("/", response_model=List[schemas.ExpenseResponse])
 async def read_expenses(
     skip: int = 0, 
-    limit: int = 100, 
+    limit: int = 1000, 
     date_from: Optional[date] = None, 
     date_to: Optional[date] = None,
     db: AsyncSession = Depends(get_db), 
@@ -82,10 +86,17 @@ async def update_expense(expense_id: UUID, expense: schemas.ExpenseUpdate, db: A
         target_date = expense.date if expense.date is not None else db_expense.date
         date_changed = (expense.date is not None and expense.date != db_expense.date)
         rates = await bcv_service.resolve_rates_for_update(
-            db_expense, target_date=target_date, existing_date=db_expense.date, db=db
+            db_expense,
+            target_date=target_date,
+            existing_date=db_expense.date,
+            db=db,
+            target_currency=currency,
         )
         eff_manual = bcv_service.resolve_manual_rate_for_update(
             db_expense, currency, expense.manual_rate, date_changed=date_changed
+        )
+        rates = await bcv_service.ensure_rates_for_write(
+            rates, currency, eff_manual, target_date, db=db
         )
         equivalents = bcv_service.convert_amount(
             amount=amount,
