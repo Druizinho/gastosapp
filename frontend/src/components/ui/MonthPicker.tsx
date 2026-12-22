@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Calendar, ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react';
 
 export interface MonthPickerProps {
@@ -33,6 +34,7 @@ interface ParsedYearMonth {
 
 interface PopoverPosition {
   left: number;
+  top: number;
   openAbove: boolean;
 }
 
@@ -91,11 +93,12 @@ const formatFullMonth = (val: string): string => {
 
 const computePopoverPosition = (el: HTMLElement | null): PopoverPosition => {
   if (!el || typeof window === 'undefined') {
-    return { left: 0, openAbove: false };
+    return { left: 12, top: 64, openAbove: false };
   }
 
   const rect = el.getBoundingClientRect();
   const margin = 12;
+  const gap = 8;
   const estimatedWidth = Math.min(264, Math.max(200, window.innerWidth - margin * 2));
   const estimatedHeight = 296;
 
@@ -108,9 +111,13 @@ const computePopoverPosition = (el: HTMLElement | null): PopoverPosition => {
 
   const spaceBelow = window.innerHeight - rect.bottom;
   const openAbove = spaceBelow < estimatedHeight && rect.top > spaceBelow;
+  const top = openAbove
+    ? Math.max(margin, rect.top - estimatedHeight - gap)
+    : Math.min(Math.max(margin, rect.bottom + gap), Math.max(margin, window.innerHeight - estimatedHeight - margin));
 
   return {
-    left: Math.round(viewportLeft - rect.left),
+    left: Math.round(viewportLeft),
+    top: Math.round(top),
     openAbove,
   };
 };
@@ -130,11 +137,12 @@ export const MonthPicker: React.FC<MonthPickerProps> = ({
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const popoverRef = useRef<HTMLDivElement>(null);
   const [isOpen, setIsOpen] = useState(false);
   const [viewYear, setViewYear] = useState<number>(() => {
     return parseYearMonth(value)?.year ?? new Date().getFullYear();
   });
-  const [popoverPos, setPopoverPos] = useState<PopoverPosition>({ left: 0, openAbove: false });
+  const [popoverPos, setPopoverPos] = useState<PopoverPosition>({ left: 12, top: 64, openAbove: false });
 
   const currentYearMonth = getCurrentLocalYearMonth();
   const minParsed = useMemo(() => parseYearMonth(min), [min]);
@@ -155,13 +163,6 @@ export const MonthPicker: React.FC<MonthPickerProps> = ({
   useEffect(() => {
     if (!showPopover) return;
 
-    const handleOutside = (event: MouseEvent | TouchEvent) => {
-      const target = event.target as Node | null;
-      if (containerRef.current && target && !containerRef.current.contains(target)) {
-        setIsOpen(false);
-      }
-    };
-
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         event.preventDefault();
@@ -170,20 +171,18 @@ export const MonthPicker: React.FC<MonthPickerProps> = ({
       }
     };
 
-    const handleResize = () => {
-      setPopoverPos(computePopoverPosition(containerRef.current));
+    const handleReposition = () => {
+      setPopoverPos(computePopoverPosition(triggerRef.current));
     };
 
-    document.addEventListener('mousedown', handleOutside);
-    document.addEventListener('touchstart', handleOutside, { passive: true });
     document.addEventListener('keydown', handleKeyDown);
-    window.addEventListener('resize', handleResize);
+    window.addEventListener('resize', handleReposition);
+    window.addEventListener('scroll', handleReposition, true);
 
     return () => {
-      document.removeEventListener('mousedown', handleOutside);
-      document.removeEventListener('touchstart', handleOutside);
       document.removeEventListener('keydown', handleKeyDown);
-      window.removeEventListener('resize', handleResize);
+      window.removeEventListener('resize', handleReposition);
+      window.removeEventListener('scroll', handleReposition, true);
     };
   }, [showPopover]);
 
@@ -195,7 +194,7 @@ export const MonthPicker: React.FC<MonthPickerProps> = ({
     }
     const parsed = parseYearMonth(value);
     setViewYear(parsed?.year ?? new Date().getFullYear());
-    setPopoverPos(computePopoverPosition(containerRef.current));
+    setPopoverPos(computePopoverPosition(triggerRef.current));
     setIsOpen(true);
   };
 
@@ -256,87 +255,95 @@ export const MonthPicker: React.FC<MonthPickerProps> = ({
         )}
       </button>
 
-      {showPopover && (
-        <div
-          role="dialog"
-          aria-modal="false"
-          aria-label={ariaLabel}
-          className="month-picker-popover"
-          style={{
-            left: `${popoverPos.left}px`,
-            ...(popoverPos.openAbove
-              ? { bottom: 'calc(100% + 8px)' }
-              : { top: 'calc(100% + 8px)' }),
-          }}
-        >
-          <div className="month-picker-header">
-            <button
-              type="button"
-              className="month-picker-nav-btn"
-              disabled={!canGoPrevYear}
-              onClick={() => setViewYear((y) => y - 1)}
-              aria-label="Año anterior"
-            >
-              <ChevronLeft size={18} aria-hidden="true" />
-            </button>
+      {showPopover && typeof document !== 'undefined' && createPortal(
+        <>
+          <div
+            className="month-picker-backdrop"
+            aria-hidden="true"
+            onClick={() => setIsOpen(false)}
+          />
+          <div
+            ref={popoverRef}
+            role="dialog"
+            aria-modal="true"
+            aria-label={ariaLabel}
+            className="month-picker-popover"
+            style={{
+              position: 'fixed',
+              left: `${popoverPos.left}px`,
+              top: `${popoverPos.top}px`,
+            }}
+          >
+            <div className="month-picker-header">
+              <button
+                type="button"
+                className="month-picker-nav-btn"
+                disabled={!canGoPrevYear}
+                onClick={() => setViewYear((y) => y - 1)}
+                aria-label="Año anterior"
+              >
+                <ChevronLeft size={18} aria-hidden="true" />
+              </button>
 
-            <span className="month-picker-year" aria-live="polite">
-              {viewYear}
-            </span>
+              <span className="month-picker-year" aria-live="polite">
+                {viewYear}
+              </span>
 
-            <button
-              type="button"
-              className="month-picker-nav-btn"
-              disabled={!canGoNextYear}
-              onClick={() => setViewYear((y) => y + 1)}
-              aria-label="Año siguiente"
-            >
-              <ChevronRight size={18} aria-hidden="true" />
-            </button>
+              <button
+                type="button"
+                className="month-picker-nav-btn"
+                disabled={!canGoNextYear}
+                onClick={() => setViewYear((y) => y + 1)}
+                aria-label="Año siguiente"
+              >
+                <ChevronRight size={18} aria-hidden="true" />
+              </button>
+            </div>
+
+            <div className="month-picker-grid">
+              {SHORT_MONTHS.map((label, idx) => {
+                const ym = formatYearMonth(viewYear, idx + 1);
+                const isSelected = value === ym;
+                const isCurrent = currentYearMonth === ym;
+                const isDisabled = isYearMonthDisabled(ym, min, max);
+                const cellClasses = [
+                  'month-picker-month-btn',
+                  isCurrent ? 'month-picker-month-btn--current' : '',
+                  isSelected ? 'month-picker-month-btn--selected' : '',
+                ]
+                  .filter(Boolean)
+                  .join(' ');
+
+                return (
+                  <button
+                    key={ym}
+                    type="button"
+                    disabled={isDisabled}
+                    aria-label={`${FULL_MONTHS[idx]} ${viewYear}`}
+                    aria-pressed={isSelected}
+                    aria-current={isCurrent ? 'date' : undefined}
+                    onClick={() => handleSelectMonth(ym)}
+                    className={cellClasses}
+                  >
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="month-picker-footer">
+              <button
+                type="button"
+                className="month-picker-today-btn"
+                disabled={isCurrentMonthDisabled}
+                onClick={() => handleSelectMonth(currentYearMonth)}
+              >
+                Mes actual
+              </button>
+            </div>
           </div>
-
-          <div className="month-picker-grid">
-            {SHORT_MONTHS.map((label, idx) => {
-              const ym = formatYearMonth(viewYear, idx + 1);
-              const isSelected = value === ym;
-              const isCurrent = currentYearMonth === ym;
-              const isDisabled = isYearMonthDisabled(ym, min, max);
-              const cellClasses = [
-                'month-picker-month-btn',
-                isCurrent ? 'month-picker-month-btn--current' : '',
-                isSelected ? 'month-picker-month-btn--selected' : '',
-              ]
-                .filter(Boolean)
-                .join(' ');
-
-              return (
-                <button
-                  key={ym}
-                  type="button"
-                  disabled={isDisabled}
-                  aria-label={`${FULL_MONTHS[idx]} ${viewYear}`}
-                  aria-pressed={isSelected}
-                  aria-current={isCurrent ? 'date' : undefined}
-                  onClick={() => handleSelectMonth(ym)}
-                  className={cellClasses}
-                >
-                  {label}
-                </button>
-              );
-            })}
-          </div>
-
-          <div className="month-picker-footer">
-            <button
-              type="button"
-              className="month-picker-today-btn"
-              disabled={isCurrentMonthDisabled}
-              onClick={() => handleSelectMonth(currentYearMonth)}
-            >
-              Mes actual
-            </button>
-          </div>
-        </div>
+        </>,
+        document.body
       )}
     </div>
   );

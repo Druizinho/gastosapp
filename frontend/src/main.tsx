@@ -17,10 +17,26 @@ createRoot(document.getElementById('root')!).render(
 )
 
 if ('serviceWorker' in navigator) {
+  let refreshing = false;
+  const hadController = Boolean(navigator.serviceWorker.controller);
+
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadController || refreshing) return;
+    refreshing = true;
+    window.location.reload();
+  });
+
   window.addEventListener('load', () => {
     const swUrl = import.meta.env.DEV ? '/dev-sw.js?dev-sw' : '/sw.js';
     navigator.serviceWorker
       .register(swUrl, { type: 'classic' })
+      .then((registration) => {
+        document.addEventListener('visibilitychange', () => {
+          if (document.visibilityState === 'visible') {
+            registration.update().catch(() => {});
+          }
+        });
+      })
       .catch((err) => {
         console.warn('Service Worker registration warning:', err);
       });
